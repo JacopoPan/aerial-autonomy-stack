@@ -94,9 +94,6 @@ windows:
           <% unless lidar %>
           sed -i '/<sensor/,/<\/sensor>/d'  /aas/simulation_resources/aircraft_sensors/sensor_lidar/model.sdf &&
           <% end %>
-          <% if gnss == 'none' %>
-          sed -i '/<sensor name="navsat_sensor"/,/<\/sensor>/d' <%= sdf_models.map { |m| "/aas/simulation_resources/aircraft_models/#{m}/model.sdf" }.join(' ') %> &&
-          <% end %>
           sed -i 's|<real_time_factor>1.0</real_time_factor>|<%= rtf_string %>|' /aas/simulation_resources/simulation_worlds/<%= world %>.sdf &&
           <% if autopilot == 'px4' %>
           /aas/simulation_resources/scripts/create_px4_drones_and_world.sh <%= num_quads %> <%= num_vtols %> <%= num_tails %> /aas/simulation_resources/simulation_worlds/<%= world %>.sdf &&
@@ -146,6 +143,7 @@ windows:
         ardu_bin, ardu_defaults = 'arduplane', "#{ap_params}/models/plane.parm"
         model_name = "swan_k1_hwing_#{drone_id}"
       end
+      model_dir = "/aas/simulation_resources/aircraft_models/#{base_models[drone_type]}"
     elsif autopilot == 'betaflight'
       model_name = "iris_with_betaflight_#{drone_id}"
     end
@@ -173,8 +171,8 @@ windows:
           PX4_GZ_STANDALONE=1 PX4_GZ_WORLD=<%= world %> PX4_GZ_MODEL_NAME=<%= model_name %>
           PX4_SYS_AUTOSTART=<%= autostart %> ROS_DOMAIN_ID=<%= drone_id %> <%= gnd_container ? "AAS_GROUND_IP=#{sim_subnet}.90.#{ground_id}" : "" %>
           PX4_UXRCE_DDS_NS="Drone<%= drone_id %>" PX4_PARAM_UXRCE_DDS_AG_IP=<%= uxrce_dds_ag_ip %> PX4_PARAM_UXRCE_DDS_PTCFG=<%= uxrce_dds_ptcfg %> PX4_UXRCE_DDS_PORT=8888
-          <% if gnss == 'none' %>
-          PX4_PARAM_SYS_HAS_GPS=0
+          <% if gnss == 'none' # SYS_HAS_GPS=0 makes PX4 ignore the GPS, SIM_GPS_USED=0 prevents QGC from reporting visible satellites %>
+          PX4_PARAM_SYS_HAS_GPS=0 PX4_PARAM_SIM_GPS_USED=0
           <% elsif gnss == 'contested' %>
           <%= gnss_contested_envvars %>
           <% end %>
@@ -189,16 +187,14 @@ windows:
         - >
           sleep <%= sitl_instance * 0.5 %> && mkdir -p /aas/ardu_sitl_<%= drone_id %> && cd /aas/ardu_sitl_<%= drone_id %> &&
           echo "105 5" > message-intervals-chan2.txt &&
-          <% if gnss == 'none' %>
-          printf 'GPS1_TYPE 0\nSIM_GPS_TYPE 0\n' > gnss_none.params &&
-          <% elsif gnss == 'contested' %>
+          <% if gnss == 'contested' %>
           <%= gnss_contested_envvars %>
           <% end %>
           /aas/github_apps/ardupilot/build/sitl/bin/<%= ardu_bin %> -S --model JSON
           -I <%= sitl_instance %> --sysid <%= drone_id %>
           --speedup <%= speedup %>
           --home <%= world_sdf_home %>
-          --defaults <%= ardu_defaults %>,/aas/simulation_resources/aircraft_models/<%= model_name.delete_suffix("_#{drone_id}") %>/ardupilot-4.6.params<%= ',gnss_none.params' if gnss == 'none' %>
+          --defaults <%= ardu_defaults %>,<%= model_dir %>/ardupilot-4.6.params<%= ",#{model_dir}/ardupilot-4.6-gnss_none.params" if gnss == 'none' %>
           --serial0=tcp:0
           --serial1=udpclient:<%= gnd_container ? "#{sim_subnet}.90.#{ground_id}:#{16540 + sitl_instance}" : "127.0.0.1:#{14550 + sitl_instance}" %> --serial2=udpclient:<%= "#{sim_subnet}.90.#{drone_id}" %>:8888
   <% elsif autopilot == 'betaflight' %>
