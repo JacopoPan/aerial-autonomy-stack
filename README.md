@@ -430,15 +430,13 @@ flowchart TB
             dtc_client --> |"ros2 action"| autopilot_interface
             zenoh_air <--> |"/state_drone_n"| state_sharing
         end
-        lidar_split( ):::splitNode
         camera_split( ):::splitNode
     end
 
-    gz sim1@--> |"/livox/lidar <br/> DDS/UDP [SIM_SUBNET]"| lidar_split
-    lidar_split sim3@--> livo_pkgs
     gz sim4@--> |"gz_gst_bridge <br/> RTP/UDP [SIM_SUBNET]"| camera_split
     camera_split sim5@--> livo_pkgs
     camera_split sim6@-->  yolo_py
+    gz sim1@--> |"/livox/lidar <br/> DDS/UDP [SIM_SUBNET]"| livo_pkgs
     sitl sim7@<--> |"XRCE-DDS/UDP || MAVLink/UDP <br/> || MSP/TCP [SIM_SUBNET]"| ap_link
     sitl sim8@<--> |"MAVLink/UDP [SIM_SUBNET]"| mlrouter
     sitl sim9@<--> |"MSP/TCP [SIM_SUBNET]"| bf_app
@@ -451,7 +449,7 @@ flowchart TB
     classDef blueStyle  fill:#e1f0ff,stroke:#666,stroke-width:2px; class aas blueStyle;
     classDef whiteStyle fill:#f9f9f9,stroke:#666,stroke-width:1px,stroke-dasharray: 5 5; class air,gnd,sim whiteStyle;
     classDef greyStyle  fill:#eeeeee,stroke:#666,stroke-width:1px,stroke-dasharray: 5 5; class perception,control,models greyStyle;
-    classDef simNet stroke:teal,stroke-width:3px; class sim1,sim3,sim4,sim5,sim6,sim7,sim8,sim9 simNet;
+    classDef simNet stroke:teal,stroke-width:3px; class sim1,sim4,sim5,sim6,sim7,sim8,sim9 simNet;
     classDef airNet stroke:blue,stroke-width:4px; class air1 airNet;
 ```
 
