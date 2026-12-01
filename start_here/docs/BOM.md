@@ -65,7 +65,7 @@ flowchart TB
     end
 
     ESCs[4x Tekko32 F4 45A]
-    Jetson_Baseboard -->|"FMU PWM1-4"| ESCs
+    Jetson_Baseboard ap1@-->|"FMU PWM1-4"| ESCs
     
     Telem[Telemetry Radio]
     Doodle_Lab_Radio ~~~ Telem
@@ -76,31 +76,32 @@ flowchart TB
 
     RC_Rx[XR3 Receiver]
     RC[RadioMaster Boxer RC]
-    RC_Rx <-->|"bind <br/> ELRS"| RC
+    RC_Rx rc1@<-->|"bind <br/> ELRS"| RC
 
-    Batt -- "24V" --> PDB
-    PDB -- "24V" --> Matek
-    PDB -- "24V" --> Telem
-    Matek -- "12V" --> Jetson_Baseboard
+    Batt pwr1@-- "24V" --> PDB
+    PDB pwr2@-- "24V" --> Matek
+    PDB pwr3@-- "24V" --> Telem
+    Matek pwr4@-- "12V" --> Jetson_Baseboard
 
-    Jetson_Baseboard <-->|"TELEM1"| Telem
-    GPS -- "GPS1" --> Jetson_Baseboard
-    Jetson_Baseboard <-->|"TELEM3"| RC_Rx
+    Jetson_Baseboard ap2@<-->|"TELEM1"| Telem
+    GPS ap3@-- "GPS1" --> Jetson_Baseboard
+    Jetson_Baseboard ap4@<-->|"TELEM3"| RC_Rx
 
     Jetson_Baseboard ~~~ Lidar
     Jetson_Baseboard ~~~ Camera
     Lidar ~~~ GPS
     
-    Camera -- "CSI" --> Jetson_Baseboard
-    Lidar -- "ETH" --> Jetson_Baseboard
-    Matek -- "5V" --> Doodle_Lab_Radio
-    Jetson_Baseboard <-->|"USB 2.0 ETH Adapter"| Doodle_Lab_Radio
+    Camera jet1@-- "CSI" --> Jetson_Baseboard
+    Lidar jet2@-- "ETH" --> Jetson_Baseboard
+    Matek pwr5@-- "5V" --> Doodle_Lab_Radio
+    Jetson_Baseboard jet3@<-->|"USB 2.0 ETH Adapter"| Doodle_Lab_Radio
 
-    Matek -- "12V" --> Lidar
+    Matek pwr6@-- "12V" --> Lidar
 
-    linkStyle 4 stroke:teal,stroke-width:3px,stroke-dasharray: 8 4;
-    linkStyle 5,6,7,8,17,19 stroke:red,stroke-width:4px;
-    linkStyle 9,10,11,16,16,18 stroke:blue,stroke-width:3px;
+    classDef rcLink stroke:teal,stroke-width:3px,stroke-dasharray: 8 4; class rc1 rcLink;
+    classDef power stroke:red,stroke-width:4px; class pwr1,pwr2,pwr3,pwr4,pwr5,pwr6 power;
+    classDef autopilot stroke:blue,stroke-width:3px; class ap1,ap2,ap3,ap4 autopilot;
+    classDef jetson stroke:#76b900,stroke-width:3px; class jet1,jet2,jet3 jetson;
 ```
 
 ## Holybro X650 with 6X Autopilot Parameters
