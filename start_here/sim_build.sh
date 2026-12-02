@@ -7,7 +7,7 @@ set -e
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # Set up the build
-BUILD_ADVANCED_ODOM="${BUILD_ADVANCED_ODOM:-false}" # Options: true, false (default), build the advanced odometry and SLAM packages
+BUILD_ADVANCED_ODOM="${BUILD_ADVANCED_ODOM:-false}" # Options: true, false (default), build the ODOM backends
 CLEAN_BUILD="${CLEAN_BUILD:-false}" # Options: true, false (default), rebuild everything from scratch
 CLONE_ONLY="${CLONE_ONLY:-false}" # Options: true, false (default), clone the repos and skip the Docker builds
 BUILD_OPTS="${BUILD_OPTS:-}" # Extra `docker build` options, e.g. BUILD_OPTS=--progress=plain (default = none)
@@ -46,15 +46,14 @@ REPOS=( # Format: "URL;BRANCH;LOCAL_DIR_NAME"
   "https://github.com/eProsima/Micro-XRCE-DDS-Agent.git;master;Micro-XRCE-DDS-Agent"
   "https://github.com/Livox-SDK/Livox-SDK2.git;master;Livox-SDK2"
   "https://github.com/Livox-SDK/livox_ros_driver2.git;master;livox_ros_driver2"
-  "https://github.com/PRBonn/kiss-icp.git;main;kiss-icp"
 )
 ODOM_REPOS=( # Only used by the advanced-odom-true stage of aircraft.dockerfile
+  "https://github.com/PRBonn/kiss-icp.git;main;kiss-icp"
   "https://github.com/rpng/open_vins.git;master;open_vins"
   "https://github.com/MIT-SPARK/spark-fast-lio.git;main;spark-fast-lio"
   "https://github.com/MIT-SPARK/KISS-Matcher.git;main;KISS-Matcher"
   "https://github.com/superxslam/SuperOdom.git;ros2;SuperOdom"
   "https://github.com/ntnu-arl/mimosa.git;dev/ros2;mimosa"
-  "https://github.com/JacopoPan/rovio_ros2.git;main;rovio"
 )
 if [ "$BUILD_ADVANCED_ODOM" = "true" ]; then REPOS+=("${ODOM_REPOS[@]}"); fi
 
@@ -88,14 +87,14 @@ for repo_info in "${REPOS[@]}"; do
 done
 
 # Get simulation_assets from GitHub release
-ASSETS_URL="https://github.com/JacopoPan/aerial-autonomy-stack/releases/download/v3.0.0/simulation_assets_v6.zip"
-EXPECTED_HASH="31afd062a81842c2426de8a769bac50033221d8794d5ba5011f79a40fc7f2ec6" # sha256sum simulation_assets_v6.zip
-ZIP_FILE="$CLONE_DIR/simulation_assets_v6.zip" # Created by zipping the simulation/ folder with `zip -r simulation_assets_v6.zip simulation`
+ASSETS_URL="https://github.com/JacopoPan/aerial-autonomy-stack/releases/download/v3.5.0/simulation_assets_v7.zip"
+EXPECTED_HASH="eca74dd54b6492ff734dfb43f534267fbe8a010c33f0546044cea7b6844f08b7" # sha256sum simulation_assets_v7.zip
+ZIP_FILE="$CLONE_DIR/simulation_assets_v7.zip" # Created by zipping the simulation/ folder with `zip -r simulation_assets_v7.zip simulation`
 DOWNLOAD_NEEDED=true
 if [ -f "$ZIP_FILE" ]; then
   CURRENT_HASH=$(sha256sum "$ZIP_FILE" | awk '{print $1}')
   if [ "$CURRENT_HASH" = "$EXPECTED_HASH" ]; then
-    echo "simulation_assets_v6.zip already downloaded"
+    echo "simulation_assets_v7.zip already downloaded"
     DOWNLOAD_NEEDED=false
   fi
 fi

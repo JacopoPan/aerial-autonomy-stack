@@ -297,6 +297,24 @@ SR2_RAW_SENS     50
 SR2_RC_CHAN      1
 ```
 
+Topic `/mavros/imu/data_raw` is filled from `HIGHRES_IMU` (float) when ArduPilot streams it, and from `RAW_IMU` (part of `SR2_RAW_SENS`) otherwise (integer mG and mrad/s)
+
+`HIGHRES_IMU` is in no `SR2_*` group: to let ArduPilot stream it on `TELEM2`, add file `message-intervals-chan2.txt` on the microSD card's root folder
+
+Upload it with MAVProxy (in `simulation-image`) connecting the autopilot over USB (e.g. `/dev/ttyACM0`):
+
+```sh
+docker run -it --rm --device=/dev/ttyACM0 --entrypoint bash simulation-image
+
+# In the container
+echo "105 5" > message-intervals-chan2.txt # "<MAVLink message id> <interval in ms>" per line, no comments
+mavproxy.py --master=/dev/ttyACM0
+
+# In MAVProxy
+ftp put message-intervals-chan2.txt
+reboot
+```
+
 > [!CAUTION]
 > Match ArduPilot parameter `SYSID_THISMAV` with the `DRONE_ID` used to launch `./deploy_run.sh`: this is the `ROS_DOMAIN_ID` of the aircraft container
 
@@ -521,48 +539,84 @@ ATS105=3                            # Press Enter, set the unit address, MUST be
 
 For models `DoodleLabs SmartRadio MB-1700v4-1L-X` / `DoodleLabs SmartRadio MB-0004v4-1L-X` on firmware `Mesh Rider firmware-2026-03.1`
 
-- Connect and login (default or set password) to the radio's address: https://10.223.xx.xx
-- On the "Setup Wizard" page:
-```sh
+### First-time Setup with UI
+
+- Connect to the radio's address https://10.223.xx.xx, on the "Setup Wizard" page:
+````sh
 Profile                                General
 Active Frequency Band                  2455v4 MHz
 Select Scenario                        Mesh
-Mesh ID                                [pick]
-Wireless Password                      [pick]
-Channel                                101 (2500Mhz)
-Bandwidth                              10Mhz
-Operating Distance (m)                 [pick]
-Number of Devices                      [pick]
+Mesh ID                                [same as MESH_ID below]
+Wireless Password                      [same as MESH_KEY below]
+Channel                                78 (2477 MHz)
+Bandwidth                              10 MHz
+Operating Distance (m)                 [same as DISTANCE below]
+Number of Devices                      3 to 5           # Only set here
 Additional Static IPv4 on BR-WAN       [none]
 Additional Static IPv4 netmask         [none]
 DHCP on BR-WAN                         Client enabled
 Enable Automatic C&C Queue Detection   [uncheck]
-```
-- On the "Link Optimization" -> "Traffic Prioritization" page, add 3 rules:
-```sh
-Source host                             All
-Destination host                        All
-Protocol                                TCP
-Port(s)                                 7447
-DSCP                                    Voice, Command & Control (CS6)
-Comment                                 Zenoh
-```
-```sh
-Source host                             All
-Destination host                        All
-Protocol                                UDP
-Port(s)                                 7446
-DSCP                                    Voice, Command & Control (CS6)
-Comment                                 Zenoh
-```
-```sh
-Source host                             All
-Destination host                        All
-Protocol                                TCP
-Port(s)                                 22
-DSCP                                    Video (CS5)
-Comment                                 SSH
-```
+````
+- Afterwards, do not save the Setup Wizard again: it restores its stored Aggressive TPC, mesh key and traffic rules, overwriting the SSH configuration below
+
+### SSH Network-wide Wireless Configuration
+
+````sh
+RADIO_IPS="10.223.xx.air1 10.223.xx.air2 10.223.xx.gnd" # Air-side IPs first, ground-side IP last (i.e. change air-side first, not to lose connection)
+MESH_ID="PICK_A_NAME"
+MESH_KEY="not123456"                                    # 8+ letters and digits, the default is DoodleSmartRadio
+CHANNEL=78                                              # Between 1 (2400MHz) and 106 (2505MHz)
+CHANBW=10                                               # MHz
+DISTANCE=999                                            # m, at least the maximum flight range
+TXPOWER=29                                              # dBm, 13 to 29 (29dBm = 794mW, full power)
+
+for ip in $RADIO_IPS; do
+  echo "===== $ip"
+  ssh root@$ip "MESH_ID='$MESH_ID' MESH_KEY='$MESH_KEY' CHANNEL='$CHANNEL' CHANBW='$CHANBW' DISTANCE='$DISTANCE' TXPOWER='$TXPOWER' sh -s" <<'EOF'
+uci set wireless.radio0.channel="$CHANNEL"
+uci set wireless.radio0.chanbw="$CHANBW"
+uci set wireless.radio0.distance="$DISTANCE"
+uci set wireless.radio0.txpower="$TXPOWER"              # Transmit power, in dBm
+uci set wireless.radio0.dynamic_txpower='1'             # TPC: ON
+uci set wireless.radio0.dynamic_txpower_aggr='1'        # Aggressive TPC: ON
+uci set wireless.radio0.rts='500'                       # RTS/CTS before frames over 500 bytes (e.g. video), skipping small ones (e.g. SSH)
+uci set wireless.wifi0.mesh_id="$MESH_ID"
+uci set wireless.wifi0.key="$MESH_KEY"
+uci commit wireless
+uci set acs_multiband.settings.enable='0'               # Automatic channel switching: OFF, stay on CHANNEL
+uci commit acs_multiband
+uci set diffserv.@general[0].enabled='1'                # Differentiated services: ON
+uci set diffserv.@general[0].optimized_cc='1'           # C&C and voice optimization (URLLC): ON
+uci set diffserv.@general[0].optimized_vi='1'           # Video optimization: ON
+uci set diffserv.@general[0].low_latency='0'            # Optimize for latency over throughput: OFF
+uci set diffserv.@general[0].diversity_rates='0'        # Optimize for robustness: OFF
+uci set diffserv.@qdetection[0].qdetection_enabled='0'  # Automatic C&C queue detection: OFF
+while uci -q delete diffserv.@mark[0]; do :; done       # Remove all traffic rules, defaults included
+m() { uci add diffserv mark >/dev/null; uci set diffserv.@mark[-1].proto="$1"; uci set diffserv.@mark[-1].ports="$2"; uci set diffserv.@mark[-1].dscp="$3"; uci set diffserv.@mark[-1].comment="$4"; }
+m tcp 7447 CS6 "Zenoh"
+m udp 7446 CS6 "Zenoh scouting"
+m tcp 22 CS6 "SSH"
+uci commit diffserv
+EOF
+done
+for ip in $RADIO_IPS; do ssh root@$ip reboot; done # Reboot all radios to apply (drones first, ground last, as in RADIO_IPS)
+
+# Check that configuration was applied
+for ip in $RADIO_IPS; do
+  echo "===== $ip"
+  ssh root@$ip 'uci show wireless | grep -E "mesh_id|chanbw|distance|txpower|rts"; echo "dscp_rules=$(iptables -t mangle -S | grep -c DSCP)"; echo "peers=$(iwinfo wlan0 assoclist | grep -c dBm)"'
+done
+
+# Link status
+for ip in $RADIO_IPS; do
+  echo "===== $ip"
+  ssh root@$ip 'iw dev wlan0 station dump | grep -E "Station|signal:|tx packets|tx retries|tx failed|tx bitrate|rx bitrate" | grep -v "ack signal"'
+done
+
+# Adjust power setting (e.g., 23dBm = 199mW)
+TXPOWER=23; for ip in $RADIO_IPS; do ssh root@$ip "uci set wireless.radio0.txpower='$TXPOWER'; uci commit wireless; reboot"; done
+for ip in $RADIO_IPS; do echo -n "$ip "; ssh root@$ip 'iw dev wlan0 info | grep txpower'; done # Check
+````
 
 <!--
 - [Doodle Labs Knowledge Base](https://kb.doodlelabs.com/product-index)
@@ -570,19 +624,64 @@ Comment                                 SSH
 
 ## RC Input
 
-RC IN is the [bottom-left 5-pin port on the Jetson Baseboard](https://docs.holybro.com/autopilot/pixhawk-baseboards/pixhawk-jetson-baseboard/ports-pinout#rc-in-port)
+TELEM3 (ArduPilot's `SERIAL5`) is the [rightmost 6-pin port on the second row from the bottom on the Jetson Baseboard](https://docs.holybro.com/autopilot/pixhawk-baseboards/pixhawk-jetson-baseboard/ports-pinout#tel1-tel3-ports)
 
-Use it to connect an RC receiver (e.g., [Radiomaster R86C V2](https://radiomasterrc.com/products/r86c-receiver), [[user manual](https://cdn.shopify.com/s/files/1/0609/8324/7079/files/R86C.pdf)]) and bind it to an RC (e.g., [Radiomaster Boxer 4in1](https://radiomasterrc.com/products/boxer-radio-controller-m2?variant=46486352232640), [[user manual](https://cdn.shopify.com/s/files/1/0701/8066/7584/files/BOXER_A1.9.pdf)])
-
-On the Radiomaster Boxer, press `MDL`, then `PAGE>`, on the `SETUP` page scroll to the `Internal RF` configuration:
+Use it to connect an ExpressLRS (ELRS) receiver (e.g., [Radiomaster XR3 Nano](https://radiomasterrc.com/products/xr3-nano-multi-frequency-antenna-diversity-expresslrs-receiver?variant=46486320971968), [[user manual](https://cdn.shopify.com/s/files/1/0609/8324/7079/files/XR3.pdf?v=1739432399)]) and bind it to an RC (e.g., [Radiomaster Boxer ELRS](https://radiomasterrc.com/products/boxer-radio-controller-m2?variant=46486352167104), [[user manual](https://cdn.shopify.com/s/files/1/0701/8066/7584/files/BOXER_A1.9.pdf)])
 
 ```sh
-Mode        MULTI
-Type        FrSky X
-Subtype     D16
-Ch. Range   CH1-16
-...
-Failsafe    No pulses
+# XR3       TELEM3
+5V          pin 1 (+5V)
+TX          pin 3 (RX in)
+RX          pin 2 (TX out)
+GND         pin 6 (GND)
 ```
 
-Power on R86C receiver in [bind mode](https://cdn.shopify.com/s/files/1/0609/8324/7079/files/R86C.pdf) by holding the KEY button, on the RC, select `Receiver   [Bnd]` on the `SETUP` page
+To check the receiver's settings, power it with the Boxer RC off: after 60s, the XR3's LED goes from blinking orange to green and it opens WiFi network `ExpressLRS RX` (password `expresslrs`); connect, browse to `http://10.0.0.1`, and check:
+
+```sh
+Firmware Rev.       3.x.x (abc123) ISM2G4   # The Boxer RC must run the same ELRS major version (3.x) and regulatory domain (ISM2G4)
+Serial Protocol     CRSF                    # (default)
+```
+
+With the Boxer RC off, put the XR3 in bind mode by powering it on and off 3 times, each for <2s: the LED will start double-blinking orange
+
+On the Radiomaster Boxer, press `SYS`, on the `TOOLS` page select `ExpressLRS` (at the bottom, check the version, e.g. `3.x.x ISM2G4`), and set:
+
+```sh
+Packet Rate         50Hz(-115dBm)           # Longest range (default 250Hz)
+TX Power
+  Max Power         250mW                   # (default 100mW)
+  Dynamic           Off                     # Transmit at Max Power (default Off)
+```
+
+Select `[Bind]`: once bound and connected, the XR3's LED is solid (blue at 50Hz)
+
+When the link drops, the XR3 stops sending channels and the autopilot's RC failsafe engages
+
+<!--
+- ELRS sends CH5 (AUX1) with 2 positions only and uses it as its own arm flag
+- ArduPilot ignores CH5 (`RC5_OPTION 0`) and arms/disarms with the sticks (`ARMING_RUDDER 2`)
+- The Boxer uses the flag for Dynamic Power: with `Dynamic On` and CH5 low, the Boxer starts at minimum power
+-->
+
+### ArduPilot/CRSF Configuration
+
+```sh
+SERIAL5_PROTOCOL    23                      # RCIN on port TELEM3
+RC_OPTIONS          8736                    # Bit 5 (Arming check throttle for 0 input), Bit 9 (Suppress CRSF mode/rate message for ELRS systems), and Bit 13 (Use 420kbaud for ELRS protocol)
+RSSI_TYPE           3                       # Sets the Received Signal Strength Indicator (RSSI) source to ReceiverProtocol
+```
+
+### PX4/SBUS Configuration
+
+Connect the XR3 to RC IN, the [bottom-left 5-pin port on the Jetson Baseboard](https://docs.holybro.com/autopilot/pixhawk-baseboards/pixhawk-jetson-baseboard/ports-pinout#rc-in-port)
+
+```sh
+# XR3       RC IN
+5V          pin 1 (+5V)
+TX          pin 2 (SBUS in)
+GND         pin 5 (GND)
+RX          Not connected
+```
+
+On `http://10.0.0.1`, set `Serial Protocol` to `SBUS` and `SBUS Failsafe` to `No Pulses`: PX4 (and ArduPilot) read SBUS on RC IN without further configuration, but SBUS carries no link RSSI for QGC

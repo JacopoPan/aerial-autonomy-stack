@@ -17,7 +17,7 @@ AUTOPILOT="${AUTOPILOT:-px4}" # Options: px4 (default), ardupilot, betaflight
 HEADLESS="${HEADLESS:-true}" # Options: true (default), false 
 CAMERA="${CAMERA:-true}" # Options: true (default), false
 LIDAR="${LIDAR:-true}" # Options: true (default), false
-ODOM="${ODOM:-none}" # Options: none (default), openvins, fastlio, superodom, mimosa
+ODOM="${ODOM:-none}" # Options: none (default), kissicp, openvins, fastlio, superodom, mimosa
 #
 SIM_SUBNET="${SIM_SUBNET:-10.42}" # Simulation subnet (default = 10.42)
 AIR_SUBNET="${AIR_SUBNET:-10.22}" # Inter-vehicle subnet (default = 10.22)
@@ -30,6 +30,7 @@ DRONE_ID="${DRONE_ID:-1}" # Id of aircraft (default = 1)
 RECORD_ROSBAG="${RECORD_ROSBAG:-false}" # Options: true, false (default)
 RECORD_VIDEO="${RECORD_VIDEO:-false}" # Options: true, false (default)
 REMOTE_VIDEO_STREAMS="${REMOTE_VIDEO_STREAMS:-true}" # Options: true (default), false
+VIDEO_STREAM_TRANSPORT="${VIDEO_STREAM_TRANSPORT:-tcp}" # Options: tcp (default), udp
 DEV="${DEV:-false}" # Options: true, false (default)
 HITL="${HITL:-false}" # Options: true, false (default)
 GND_CONTAINER="${GND_CONTAINER:-true}" # Options: true (default), false
@@ -47,10 +48,13 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # Check env variables
 source "${SCRIPT_DIR}/tests/check_env_vars.sh"
 check_enum AUTOPILOT px4 ardupilot betaflight
-check_enum ODOM none openvins fastlio superodom mimosa
+check_enum ODOM none kissicp openvins fastlio superodom mimosa
 check_enum DRONE_TYPE quad vtol tail
+check_enum VIDEO_STREAM_TRANSPORT tcp udp
 check_int DRONE_ID 1 99
 for v in HEADLESS CAMERA LIDAR RECORD_ROSBAG RECORD_VIDEO REMOTE_VIDEO_STREAMS DEV HITL GND_CONTAINER PX4_ROS2_LIB GROUND; do check_enum "$v" true false; done
+if [[ "$ODOM" =~ ^(kissicp|fastlio|superodom|mimosa)$ && "$LIDAR" != "true" ]]; then abort "ODOM=$ODOM requires LIDAR=true"; fi
+if [[ "$ODOM" =~ ^(openvins|mimosa)$ && "$CAMERA" != "true" ]]; then abort "ODOM=$ODOM requires CAMERA=true"; fi
 if [[ "$AUTOPILOT" == "betaflight" ]] && [[ "$DRONE_TYPE" != "quad" || "$HITL" == "true" ]]; then abort "AUTOPILOT=betaflight supports DRONE_TYPE=quad only, no HITL"; fi
 for v in QUAD_IDS VTOL_IDS TAIL_IDS; do [[ "${!v}" =~ ^([1-9][0-9]?(,[1-9][0-9]?)*)?$ ]] || abort "$v='${!v}', expected comma-separated IDs in 1..99"; done
 [[ -z $(echo "$QUAD_IDS,$VTOL_IDS,$TAIL_IDS" | tr ',' '\n' | grep . | sort | uniq -d) ]] || abort "Duplicate IDs in QUAD_IDS, VTOL_IDS, TAIL_IDS"
@@ -124,7 +128,7 @@ docker run $DOCKER_RUN_FLAGS \
   --env SIM_SUBNET=$SIM_SUBNET --env AIR_SUBNET=$AIR_SUBNET --env SIM_ID=$SIM_ID --env GROUND_ID=$GROUND_ID \
   --env GND_CONTAINER=$GND_CONTAINER \
   --env ROS_DOMAIN_ID=$DRONE_ID \
-  --env REMOTE_VIDEO_STREAMS=$REMOTE_VIDEO_STREAMS \
+  --env REMOTE_VIDEO_STREAMS=$REMOTE_VIDEO_STREAMS --env VIDEO_STREAM_TRANSPORT=$VIDEO_STREAM_TRANSPORT \
   --env RECORD_ROSBAG=$RECORD_ROSBAG --env RECORD_VIDEO=$RECORD_VIDEO \
   --net=host \
   --privileged \

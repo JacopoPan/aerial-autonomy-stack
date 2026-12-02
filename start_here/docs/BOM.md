@@ -12,8 +12,8 @@
 | 2   | Holybro H-RTK ZED-F9P Ultralight      | GNSS module (GPS, GLONASS, Galileo, BeiDou)            | 279        | [URL][gps]
 | 3   | Holybro Fixed Carbon Fiber GPS mount  | GNSS module support                                    | 12         | [URL][mount]
 | 4   | Holybro Microhard Telemetry Radio V2* | Point-to-multipoint telemetry (1 ground + 1 per drone) | 449        | [URL][telem]
-| 5   | RadioMaster Boxer RC CC2500           | Radio controller                                       | 100        | [URL][rc]
-| 6   | RadioMaster R86C V2 Receiver          | Receiver for the radio controller                      | 28         | [URL][rec]
+| 5   | RadioMaster Boxer RC ELRS             | Radio controller                                       | 154        | [URL][rc]
+| 6   | RadioMaster XR3 Nano 2.4GHz           | Receiver for the radio controller                      | 30         | [URL][rec]
 | 7   | Matek Power Module PM12S-4A           | 5V and 12V supply for Doodle and Jetson                | 20         | [URL][matek]
 | 8   | Tattu G-Tech 6S 8000mAh 25C 22.2V     | Lipo battery pack with XT60                            | 162        | [URL][batt]
 | 9   | Pixhawk Jetson Baseboard Bundle       | NVIDIA Orin NX 16GB + SSD + Pixhawk 6X + CSI IMX-219   | 1450       | [URL][jetson]
@@ -26,6 +26,22 @@
 > *For a single drone, one can alternatively use the point-to-point [SiK telemetry radio][telem2] (89)
 >
 > **LiDAR sensor, optional for a camera-only solution
+
+[kit]:https://holybro.com/collections/x650-kits/products/x650-kits?variant=43994378240189
+[gps]:https://holybro.com/collections/standard-h-rtk-series/products/h-rtk-f9p-ultralight?variant=45785783009469
+[mount]:https://holybro.com/collections/gps-accessories/products/fixed-carbon-fiber-gps-mount?variant=42749655449789
+[telem]:https://holybro.com/collections/telemetry-radios/products/microhard-telemetry-radio-v2?variant=45272017535165
+[telem2]:https://holybro.com/collections/telemetry-radios/products/sik-telemetry-radio-1w?variant=45094904856765
+[rc]:https://radiomasterrc.com/products/boxer-radio-controller-m2?variant=46486352167104
+[rec]:https://radiomasterrc.com/products/xr3-nano-multi-frequency-antenna-diversity-expresslrs-receiver?variant=46486320971968
+[matek]:https://www.mateksys.com/?portfolio=pm12s-4a
+[batt]:https://genstattu.com/tattu-8000mah-22-2v-25c-6s1p-lipo-battery-pack-with-xt60-plug.html
+[jetson]:https://holybro.com/collections/flight-controllers/products/pixhawk-jetson-baseboard?variant=44636223439037
+[eth]:https://www.amazon.ca/TRENDnet-TU2-ET100-USB-Mbps-Adapter/dp/B00007IFED/
+[liv]:https://store.dji.com/ca/product/livox-mid-360s?vid=219111
+[liv2]:https://store.dji.com/ca/product/livox-three-wire-aviation-connector?vid=117441
+[doot1]:https://www.mouser.ca/ProductDetail/Doodle-Labs/RM-2450-11N3?qs=ulEaXIWI0c91eCn7VRB%2FpA%3D%3D
+[doot2]:https://www.mouser.ca/ProductDetail/Doodle-Labs/EK-2450-11N3?qs=ulEaXIWI0c%2FLOqPeL4gNgg%3D%3D
 
 ```mermaid
 %%{init: {'theme': 'base', 'flowchart': {'wrappingWidth': 200}, 'themeVariables': { 'fontFamily': 'monospace'}}}%%
@@ -49,7 +65,7 @@ flowchart TB
     end
 
     ESCs[4x Tekko32 F4 45A]
-    Jetson_Baseboard -->|"FMU PWM1-4"| ESCs
+    Jetson_Baseboard ap1@-->|"FMU PWM1-4"| ESCs
     
     Telem[Telemetry Radio]
     Doodle_Lab_Radio ~~~ Telem
@@ -58,50 +74,35 @@ flowchart TB
     Lidar[Livox Mid-360S]
     Camera[CSI IMX219]
 
-    RC_Rx[R86C Receiver]
+    RC_Rx[XR3 Receiver]
     RC[RadioMaster Boxer RC]
-    RC_Rx <-->|"bind <br/> FrSky X D16"| RC
+    RC_Rx rc1@<-->|"bind <br/> ELRS"| RC
 
-    Batt -- "24V" --> PDB
-    PDB -- "24V" --> Matek
-    PDB -- "24V" --> Telem
-    Matek -- "12V" --> Jetson_Baseboard
+    Batt pwr1@-- "24V" --> PDB
+    PDB pwr2@-- "24V" --> Matek
+    PDB pwr3@-- "24V" --> Telem
+    Matek pwr4@-- "12V" --> Jetson_Baseboard
 
-    Jetson_Baseboard <-->|"TELEM1"| Telem
-    GPS -- "GPS1" --> Jetson_Baseboard
-    Jetson_Baseboard <-->|"RC IN"| RC_Rx
+    Jetson_Baseboard ap2@<-->|"TELEM1"| Telem
+    GPS ap3@-- "GPS1" --> Jetson_Baseboard
+    Jetson_Baseboard ap4@<-->|"TELEM3"| RC_Rx
 
     Jetson_Baseboard ~~~ Lidar
     Jetson_Baseboard ~~~ Camera
     Lidar ~~~ GPS
     
-    Camera -- "CSI" --> Jetson_Baseboard
-    Lidar -- "ETH" --> Jetson_Baseboard
-    Matek -- "5V" --> Doodle_Lab_Radio
-    Jetson_Baseboard <-->|"USB 2.0 ETH Adapter"| Doodle_Lab_Radio
+    Camera jet1@-- "CSI" --> Jetson_Baseboard
+    Lidar jet2@-- "ETH" --> Jetson_Baseboard
+    Matek pwr5@-- "5V" --> Doodle_Lab_Radio
+    Jetson_Baseboard jet3@<-->|"USB 2.0 ETH Adapter"| Doodle_Lab_Radio
 
-    Matek -- "12V" --> Lidar
+    Matek pwr6@-- "12V" --> Lidar
 
-    linkStyle 4 stroke:teal,stroke-width:3px,stroke-dasharray: 8 4;
-    linkStyle 5,6,7,8,17,19 stroke:red,stroke-width:4px;
-    linkStyle 9,10,11,16,16,18 stroke:blue,stroke-width:3px;
+    classDef rcLink stroke:teal,stroke-width:3px,stroke-dasharray: 8 4; class rc1 rcLink;
+    classDef power stroke:red,stroke-width:4px; class pwr1,pwr2,pwr3,pwr4,pwr5,pwr6 power;
+    classDef autopilot stroke:blue,stroke-width:3px; class ap1,ap2,ap3,ap4 autopilot;
+    classDef jetson stroke:#76b900,stroke-width:3px; class jet1,jet2,jet3 jetson;
 ```
-
-[kit]:https://holybro.com/collections/x650-kits/products/x650-kits?variant=43994378240189
-[gps]:https://holybro.com/collections/standard-h-rtk-series/products/h-rtk-f9p-ultralight?variant=45785783009469
-[mount]:https://holybro.com/collections/gps-accessories/products/fixed-carbon-fiber-gps-mount?variant=42749655449789
-[telem]:https://holybro.com/collections/telemetry-radios/products/microhard-telemetry-radio-v2?variant=45272017535165
-[telem2]:https://holybro.com/collections/telemetry-radios/products/sik-telemetry-radio-1w?variant=45094904856765
-[rc]:https://radiomasterrc.com/collections/boxer-radio/products/boxer-radio-controller-m2?variant=46486352298176
-[rec]:https://holybro.com/products/radiomaster-r86c-receiver
-[matek]:https://www.mateksys.com/?portfolio=pm12s-4a
-[batt]:https://genstattu.com/tattu-8000mah-22-2v-25c-6s1p-lipo-battery-pack-with-xt60-plug.html
-[jetson]:https://holybro.com/collections/flight-controllers/products/pixhawk-jetson-baseboard?variant=44636223439037
-[eth]:https://www.amazon.ca/TRENDnet-TU2-ET100-USB-Mbps-Adapter/dp/B00007IFED/
-[liv]:https://store.dji.com/ca/product/livox-mid-360s?vid=219111
-[liv2]:https://store.dji.com/ca/product/livox-three-wire-aviation-connector?vid=117441
-[doot1]:https://www.mouser.ca/ProductDetail/Doodle-Labs/RM-2450-11N3?qs=ulEaXIWI0c91eCn7VRB%2FpA%3D%3D
-[doot2]:https://www.mouser.ca/ProductDetail/Doodle-Labs/EK-2450-11N3?qs=ulEaXIWI0c%2FLOqPeL4gNgg%3D%3D
 
 ## Holybro X650 with 6X Autopilot Parameters
 
@@ -157,7 +158,7 @@ ATC_RAT_RLL_FLTD    10              # Roll axis rate controller derivative frequ
 # Harmonic notch filter
 INS_HNTCH_ENABLE    1               # Enable (reboot to set the other parameters)
 INS_HNTCH_MODE      1               # Throttle tracking
-INS_HNTCH_REF       0.325           # Anchor point, based on MOT_THST_HOVER, automatically learned when MOT_HOVER_LEARN is 2
+INS_HNTCH_REF       0.325           # Anchor point (i.e., MOT_THST_HOVER when INS_HNTCH_FREQ was measured; MOT_THST_HOVER is re-learned on every flight when MOT_HOVER_LEARN is 2)
 INS_HNTCH_FREQ      65              # Base frequency, lower than the default 80 for the X650
 INS_HNTCH_BW        32              # Half of INS_HNTCH_FREQ
 # Check INS_HNTCH_OPTS is set to 0
@@ -184,12 +185,17 @@ COMPASS_EXTERNAL    1               # External, assuming the IST8310/6589xx is r
 COMPASS_ORIENT      6               # Yaw270, assuming the IST8310/6589xx is recognized on COMPASS_DEV_ID, see: https://docs.holybro.com/gps-and-rtk-system/f9p-h-rtk-series/ardupilot-ist8310-compass-orientation
 # In QGC -> Vehicle Configuration -> Sensors -> Sensor Settings, set the external compass as Priority 1 (COMPASS_PRIO1_ID) and the internal compass as Priority 2 (COMPASS_PRIO2_ID)
 
+# ELRS receiver on TELEM3 (SERIAL5) with the CRSF protocol, also in SETUP_AVIONICS.md
+SERIAL5_PROTOCOL    23              # RCIN on port TELEM3
+RC_OPTIONS          8736            # Bit 5 (Arming check throttle for 0 input), Bit 9 (Suppress CRSF mode/rate message for ELRS systems), and Bit 13 (Use 420kbaud for ELRS protocol)
+RSSI_TYPE           3               # Sets the Received Signal Strength Indicator (RSSI) source to ReceiverProtocol
+
 # Failsafes
 FENCE_ENABLE        1               # (optional) The default fence is 300m radius and 100m altitude, RTL on breach (FENCE_ACTION 1)
 CIRCLE_OPTIONS      0               # Disable using the pitch/roll stick control circle mode's radius and rate
 GUID_TIMEOUT        3.0             # (default) Guided mode timeout after which vehicle will stop or return to level if no updates are received
 GUID_OPTIONS        0               # (default) If the 3rd bit is not set, interprets att_msg.thrust as a [0,1] climb-rate target
-FS_THR_ENABLE       1               # Commands an RTL if the RC link is lost, requires configuring "Failsafe No pulses" on the Boxer RC using protocol FrSky X D16 with the R86C receiver
+FS_THR_ENABLE       1               # Commands an RTL if the RC link is lost
 RC_FS_TIMEOUT       5               # The timeout before the RC failsafe engages
 FS_GCS_ENABLE       1               # Commands an RTL if the QGC link is lost
 FS_GCS_TIMEOUT      5               # The timeout before the GCS failsafe engages
@@ -200,11 +206,9 @@ BATT_FS_LOW_ACT     2               # Commands an RTL when either of the low thr
 BATT_CRT_VOLT       21.0            # Triggers the critical failsafe at 3.5V per cell (Tattu G-Tech 6S 8000mAh 25C 22.2V)
 BATT_CRT_MAH        800             # Triggers the critical failsafe when 10% of 8000mAh (Tattu G-Tech 6S 8000mAh 25C 22.2V)
 BATT_FS_CRT_ACT     1               # Commands an immediate LAND when either of the critical thresholds is breached
-RSSI_TYPE           2               # Sets the Received Signal Strength Indicator (RSSI) source to an RC Channel PWM value
-RSSI_CHANNEL        16              # Tells the flight controller to read Channel 16 for the RSSI data (when using the FrSky X D16 protocol)
 
-# In QGC -> Vehicle Configuration -> Radio, calibrate the Radiomaster Boxer RC (revise FS_THR_VALUE, if necessary)
-# In QGC -> Vehicle Configuration -> Flight Modes, set one switch for Loiter/AltHold/Stabilized, one for RTL
+# In QGC -> Vehicle Configuration -> Radio, calibrate the Radiomaster Boxer RC
+# In QGC -> Vehicle Configuration -> Flight Modes, set one switch for Loiter/AltHold/Stabilized, one for RTL (neither on CH5, ELRS's 2-position arm channel)
 # In QGC -> Vehicle Configuration -> Flight Safety, set RTL settings
 # In QGC -> Vehicle Configuration -> Sensors, calibrate accelerometer, level horizon, and compass (outdoors)
 ```
@@ -217,7 +221,7 @@ To *(i)* pair an RC and *(ii)* set up the network IDs and trasmission power of S
 
 For safety, the proposed configuration allows triggering an emergency RTL through 3 **independent** channels:
 
-1. Flight mode change using a switch on the RC (Boxer-R86C link)
+1. Flight mode change using a switch on the RC (Boxer-XR3 ELRS link)
 2. Flight mode change from QGC user interface (telemetry radio link)
 3. Flight mode change using a one-liner in the `aircraft_container_N` tmux (Doodle Labs link)
 

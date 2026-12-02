@@ -8,17 +8,18 @@ AUTOPILOT="${AUTOPILOT:-px4}" # Options: px4 (default), ardupilot, betaflight
 HEADLESS="${HEADLESS:-false}" # Options: true, false (default)
 CAMERA="${CAMERA:-true}" # Options: true (default), false
 LIDAR="${LIDAR:-true}" # Options: true (default), false 
-ODOM="${ODOM:-none}" # Options: none (default), openvins, fastlio, superodom, mimosa
+ODOM="${ODOM:-none}" # Options: none (default), kissicp, openvins, fastlio, superodom, mimosa
 #
 SIM_SUBNET="${SIM_SUBNET:-10.42}" # Simulation subnet (default = 10.42) Note: this is overridden if INSTANCE != 0
 AIR_SUBNET="${AIR_SUBNET:-10.22}" # Inter-vehicle subnet (default = 10.22) Note: this is overridden if INSTANCE != 0
 SIM_ID="${SIM_ID:-100}" # Last byte of the simulation container IP (default = 100)
 GROUND_ID="${GROUND_ID:-101}" # Last byte of the ground container IP (default = 101)
+GND_LAN_IP="${GND_LAN_IP:-}" # Ground container IP on a wired LAN of this computer, e.g. 10.30.90.102 to share its ROS_DOMAIN_ID with another computer on 10.30/16 (default = none)
 #
 NUM_QUADS="${NUM_QUADS:-1}" # Number of quadcopters (default = 1)
 NUM_VTOLS="${NUM_VTOLS:-0}" # Number of VTOLs (default = 0)
 NUM_TAILS="${NUM_TAILS:-0}" # Number of tailsitters (default = 0)
-WORLD="${WORLD:-impalpable_greyness}" # Options: impalpable_greyness (default), apple_orchard, crematoria, shibuya_crossing, swiss_town, waterworld
+WORLD="${WORLD:-impalpable_greyness}" # Options: impalpable_greyness (default), apple_orchard, crematoria, livo_bench, shibuya_crossing, swiss_town, waterworld
 #
 RECORD_ROSBAG="${RECORD_ROSBAG:-false}" # Options: true, false (default)
 DEV="${DEV:-false}" # Options: true, false (default)
@@ -48,9 +49,11 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # Check env variables
 source "${SCRIPT_DIR}/tests/check_env_vars.sh"
 check_enum AUTOPILOT px4 ardupilot betaflight
-check_enum ODOM none openvins fastlio superodom mimosa
-check_enum WORLD impalpable_greyness apple_orchard crematoria shibuya_crossing swiss_town waterworld
+check_enum ODOM none kissicp openvins fastlio superodom mimosa
+check_enum WORLD impalpable_greyness apple_orchard crematoria livo_bench shibuya_crossing swiss_town waterworld
 for v in HEADLESS CAMERA LIDAR RECORD_ROSBAG DEV HITL GND_CONTAINER PX4_ROS2_LIB START_AS_PAUSED PLOT; do check_enum "$v" true false; done
+if [[ "$ODOM" =~ ^(kissicp|fastlio|superodom|mimosa)$ && "$LIDAR" != "true" ]]; then abort "ODOM=$ODOM requires LIDAR=true"; fi
+if [[ "$ODOM" =~ ^(openvins|mimosa)$ && "$CAMERA" != "true" ]]; then abort "ODOM=$ODOM requires CAMERA=true"; fi
 for v in NUM_QUADS NUM_VTOLS NUM_TAILS; do check_int "$v" 0 99; done
 if [[ "$AUTOPILOT" == "betaflight" ]] && [[ "$HITL" == "true" || "$PLOT" == "true" || $((NUM_VTOLS + NUM_TAILS)) -gt 0 ]]; then abort "AUTOPILOT=betaflight supports quads only, no HITL, no PLOT"; fi
 for v in SIM_ID GROUND_ID; do check_int "$v" 100 101; done
@@ -86,6 +89,18 @@ if [[ "$DEV" == "true" ]]; then
   DEV_AIR_OPTS+=" -v ${SCRIPT_DIR}/../aircraft/aircraft_ws/src:/aas/aircraft_ws/src:cached"
   DEV_AIR_OPTS+=" -v ${SCRIPT_DIR}/../ground/ground_ws/src/ground_system_msgs:/aas/aircraft_ws/src/ground_system_msgs:cached"
   DEV_AIR_OPTS+=" -v ~/Downloads/:/aas/mounted_downloads_folder:cached"
+fi
+
+# (optional, SITL only) LAN for the ground container (e.g., to play rosbags from a separate computer on the same ROS_DOMAIN_ID)
+if [[ "$HITL" == "false" && -n "$GND_LAN_IP" ]]; then
+  GND_LAN_INTERFACE=$(ip -o -4 route show match "$GND_LAN_IP" scope link | awk '{print $3; exit}') # Interface that contains GND_LAN_IP, e.g. enx9c69d3441166
+  GND_LAN_SUBNET=$(ip -o -4 route show match "$GND_LAN_IP" scope link | awk '{print $1; exit}') # Subnet that contains GND_LAN_IP, e.g. 10.30.0.0/16
+  GND_LAN_NET_NAME="aas-lan-network-inst${INSTANCE}"
+  [[ -n "$GND_LAN_INTERFACE" ]] || abort "GND_LAN_IP=$GND_LAN_IP is not in the subnet of a network interface of this computer (is the link up?)"
+  [[ -z "$(ip -o -4 addr show to "$GND_LAN_IP")" ]] || abort "GND_LAN_IP=$GND_LAN_IP is this computer's own address: use a different one"
+  # A macvlan network gives the ground container its own network card on the LAN adapter (own MAC address and GND_LAN_IP), as if it were one more computer on the cable
+  # Note: Linux blocks traffic between a macvlan and its own host, so the host computer cannot reach GND_LAN_IP while running this
+  docker network inspect $GND_LAN_NET_NAME >/dev/null 2>&1 || docker network create -d macvlan -o parent=$GND_LAN_INTERFACE --subnet=$GND_LAN_SUBNET $GND_LAN_NET_NAME
 fi
 
 # Create docker networks for SITL
@@ -142,7 +157,7 @@ DOCKER_CMD="docker run -it --rm \
   --volume /tmp/.X11-unix:/tmp/.X11-unix:rw --device /dev/dri --gpus all \
   --env DISPLAY=$DISPLAY --env QT_X11_NO_MITSHM=1 --env NVIDIA_DRIVER_CAPABILITIES=all --env XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR --env GST_DEBUG=3 \
   --env __NV_PRIME_RENDER_OFFLOAD=1 --env __GLX_VENDOR_LIBRARY_NAME=nvidia \
-  --env AUTOPILOT=$AUTOPILOT --env HEADLESS=$HEADLESS --env CAMERA=$CAMERA --env LIDAR=$LIDAR \
+  --env AUTOPILOT=$AUTOPILOT --env HEADLESS=$HEADLESS --env CAMERA=$CAMERA --env LIDAR=$LIDAR --env ODOM=$ODOM \
   --env NUM_QUADS=$NUM_QUADS --env NUM_VTOLS=$NUM_VTOLS --env NUM_TAILS=$NUM_TAILS --env WORLD=$WORLD \
   --env SIMULATED_TIME=true --env RTF=$RTF --env START_AS_PAUSED=$START_AS_PAUSED \
   --env SIM_SUBNET=$SIM_SUBNET --env GROUND_ID=$GROUND_ID \
@@ -186,6 +201,9 @@ if [[ "$HITL" == "false" ]]; then
       --network name=$AIR_NET_NAME,ip=${AIR_SUBNET}.90.${GROUND_ID} \
       --privileged \
       --name $GND_CONT_NAME"
+    if [[ -n "$GND_LAN_IP" ]]; then
+      DOCKER_CMD="$DOCKER_CMD --network name=$GND_LAN_NET_NAME,ip=$GND_LAN_IP"
+    fi
     # Add WSL-specific options and complete the command
     if [[ "$DESK_ENV" == "wsl" ]]; then
       DOCKER_CMD="$DOCKER_CMD $WSL_OPTS"
@@ -313,6 +331,9 @@ cleanup() {
   fi
   docker network rm $SIM_NET_NAME 2>/dev/null && echo "Removed $SIM_NET_NAME" || echo "Network $SIM_NET_NAME not found or already removed"
   docker network rm $AIR_NET_NAME 2>/dev/null && echo "Removed $AIR_NET_NAME" || echo "Network $AIR_NET_NAME not found or already removed"
+  if [[ "$HITL" == "false" && -n "$GND_LAN_IP" ]]; then # Same IF condition under which GND_LAN_NET_NAME is created
+    docker network rm $GND_LAN_NET_NAME 2>/dev/null && echo "Removed $GND_LAN_NET_NAME" || echo "Network $GND_LAN_NET_NAME not found or already removed"
+  fi
   if command -v xhost >/dev/null 2>&1; then
     sleep 1 && xhost -local:docker >/dev/null
   fi
