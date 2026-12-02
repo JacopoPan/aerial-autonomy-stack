@@ -15,8 +15,8 @@
     - If failing to refresh, run: `killall snap-store; sudo snap refresh snap-store` 
   - Update and restart for "Device Firmware", if necessary
 - On Ubuntu 24, in "Software & Updates"'s "Ubuntu Software" panel, check box "Proprietary drivers for devices (restricted)"
-  - Restart "Software & Updates", then, in the "Additional Drivers" panel, select "Using NVIDIA driver (open kernel) metapackage from `nvidia-driver-615-open` (proprietary)"
-- On Ubuntu 26, use `sudo ubuntu-drivers install nvidia-driver-615-open`
+  - Restart "Software & Updates", then, in the "Additional Drivers" panel, select "Using NVIDIA driver (open kernel) metapackage from `nvidia-driver-620-open` (proprietary)"
+- On Ubuntu 26, use `sudo ubuntu-drivers install nvidia-driver-620-open`
 - (optional) Go to "Settings" -> "Power", select the "Performance" "Power Mode" and disable all "Power Saving Options"
 
 ```sh

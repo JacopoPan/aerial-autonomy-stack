@@ -34,7 +34,7 @@ https://github.com/user-attachments/assets/57e5bc91-8bee-4bae-8f81-a9aacef471e7
 
 ## 1. Installation
 
-> AAS is developed with Ubuntu 24.04 and `nvidia-driver-615-open` on an i7-11 with RTX 3060
+> AAS is developed with Ubuntu 24.04 and `nvidia-driver-620-open` on an i7-11 with RTX 3060
 >
 > Read [`REQUIREMENTS_UBUNTU.md`](/start_here/docs/REQUIREMENTS_UBUNTU.md) (or [`REQUIREMENTS_WSL.md`](/start_here/docs/REQUIREMENTS_WSL.md) for Windows 11) to install the requirements
 
@@ -537,7 +537,7 @@ aerial-autonomy-stack
 
 - [x] Host OS: [Ubuntu 24.04/26.04 (LTS, ESM 4/2036)](https://ubuntu.com/about/release-cycle)
 - [x] JetPack: [7.2.1 [L4T 39.2.1, Ubuntu 24-based]](https://developer.nvidia.com/embedded/jetpack-archive)
-- [x] [`nvidia-driver-615-open`](https://developer.nvidia.com/datacenter-driver-archive)
+- [x] [`nvidia-driver-620-open`](https://developer.nvidia.com/datacenter-driver-archive)
 - [x] [Docker Engine v29](https://docs.docker.com/engine/release-notes/)
 - [x] [NVIDIA Container Toolkit 1.20](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/index.html)
 - [x] `amd64` base image: [`nvcr.io/nvidia/cuda:13.3.1-cudnn-runtime-ubuntu24.04`](https://catalog.ngc.nvidia.com/orgs/nvidia/-/containers/cuda/-)
@@ -553,7 +553,9 @@ aerial-autonomy-stack
     - Streamrates, sysid, mygcs-sysid, etc moved to MAV_ parameters [PR](https://github.com/ArduPilot/ardupilot/pull/29617)
 - [x] [QGroundControl 5.1.5](https://github.com/mavlink/qgroundcontrol/releases)
 - [x] [Betaflight 2026.6.2](https://github.com/betaflight/betaflight/releases)
+  - **TODO: upgrade to 2026.12.1**
 - [x] [Betaflight App 2026.6.2](https://github.com/betaflight/betaflight-configurator/releases)
+  - **TODO: upgrade to 2026.12.1**
 - [x] [Ultralytics 8.4/YOLO26](https://github.com/ultralytics/ultralytics/releases)
 - [x] [ONNX Runtime 1.31.1](https://github.com/microsoft/onnxruntime/releases)
 
