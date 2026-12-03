@@ -624,19 +624,64 @@ for ip in $RADIO_IPS; do echo -n "$ip "; ssh root@$ip 'iw dev wlan0 info | grep 
 
 ## RC Input
 
-RC IN is the [bottom-left 5-pin port on the Jetson Baseboard](https://docs.holybro.com/autopilot/pixhawk-baseboards/pixhawk-jetson-baseboard/ports-pinout#rc-in-port)
+TELEM3 (ArduPilot's `SERIAL5`) is the [rightmost 6-pin port on the second row from the bottom on the Jetson Baseboard](https://docs.holybro.com/autopilot/pixhawk-baseboards/pixhawk-jetson-baseboard/ports-pinout#tel1-tel3-ports)
 
-Use it to connect an RC receiver (e.g., [Radiomaster R86C V2](https://radiomasterrc.com/products/r86c-receiver), [[user manual](https://cdn.shopify.com/s/files/1/0609/8324/7079/files/R86C.pdf)]) and bind it to an RC (e.g., [Radiomaster Boxer 4in1](https://radiomasterrc.com/products/boxer-radio-controller-m2?variant=46486352232640), [[user manual](https://cdn.shopify.com/s/files/1/0701/8066/7584/files/BOXER_A1.9.pdf)])
-
-On the Radiomaster Boxer, press `MDL`, then `PAGE>`, on the `SETUP` page scroll to the `Internal RF` configuration:
+Use it to connect an ExpressLRS (ELRS) receiver (e.g., [Radiomaster XR3 Nano](https://radiomasterrc.com/products/xr3-nano-multi-frequency-antenna-diversity-expresslrs-receiver?variant=46486320971968), [[user manual](https://cdn.shopify.com/s/files/1/0609/8324/7079/files/XR3.pdf?v=1739432399)]) and bind it to an RC (e.g., [Radiomaster Boxer ELRS](https://radiomasterrc.com/products/boxer-radio-controller-m2?variant=46486352167104), [[user manual](https://cdn.shopify.com/s/files/1/0701/8066/7584/files/BOXER_A1.9.pdf)])
 
 ```sh
-Mode        MULTI
-Type        FrSky X
-Subtype     D16
-Ch. Range   CH1-16
-...
-Failsafe    No pulses
+# XR3       TELEM3
+5V          pin 1 (+5V)
+TX          pin 3 (RX in)
+RX          pin 2 (TX out)
+GND         pin 6 (GND)
 ```
 
-Power on R86C receiver in [bind mode](https://cdn.shopify.com/s/files/1/0609/8324/7079/files/R86C.pdf) by holding the KEY button, on the RC, select `Receiver   [Bnd]` on the `SETUP` page
+To check the receiver's settings, power it with the Boxer RC off: after 60s, the XR3's LED goes from blinking orange to green and it opens WiFi network `ExpressLRS RX` (password `expresslrs`); connect, browse to `http://10.0.0.1`, and check:
+
+```sh
+Firmware Rev.       3.x.x (abc123) ISM2G4   # The Boxer RC must run the same ELRS major version (3.x) and regulatory domain (ISM2G4)
+Serial Protocol     CRSF                    # (default)
+```
+
+With the Boxer RC off, put the XR3 in bind mode by powering it on and off 3 times, each for <2s: the LED will start double-blinking orange
+
+On the Radiomaster Boxer, press `SYS`, on the `TOOLS` page select `ExpressLRS` (at the bottom, check the version, e.g. `3.x.x ISM2G4`), and set:
+
+```sh
+Packet Rate         50Hz(-115dBm)           # Longest range (default 250Hz)
+TX Power
+  Max Power         250mW                   # (default 100mW)
+  Dynamic           Off                     # Transmit at Max Power (default Off)
+```
+
+Select `[Bind]`: once bound and connected, the XR3's LED is solid (blue at 50Hz)
+
+When the link drops, the XR3 stops sending channels and the autopilot's RC failsafe engages
+
+<!--
+- ELRS sends CH5 (AUX1) with 2 positions only and uses it as its own arm flag
+- ArduPilot ignores CH5 (`RC5_OPTION 0`) and arms/disarms with the sticks (`ARMING_RUDDER 2`)
+- The Boxer uses the flag for Dynamic Power: with `Dynamic On` and CH5 low, the Boxer starts at minimum power
+-->
+
+### ArduPilot/CRSF Configuration
+
+```sh
+SERIAL5_PROTOCOL    23                      # RCIN on port TELEM3
+RC_OPTIONS          8736                    # Bit 5 (Arming check throttle for 0 input), Bit 9 (Suppress CRSF mode/rate message for ELRS systems), and Bit 13 (Use 420kbaud for ELRS protocol)
+RSSI_TYPE           3                       # Sets the Received Signal Strength Indicator (RSSI) source to ReceiverProtocol
+```
+
+### PX4/SBUS Configuration
+
+Connect the XR3 to RC IN, the [bottom-left 5-pin port on the Jetson Baseboard](https://docs.holybro.com/autopilot/pixhawk-baseboards/pixhawk-jetson-baseboard/ports-pinout#rc-in-port)
+
+```sh
+# XR3       RC IN
+5V          pin 1 (+5V)
+TX          pin 2 (SBUS in)
+GND         pin 5 (GND)
+RX          Not connected
+```
+
+On `http://10.0.0.1`, set `Serial Protocol` to `SBUS` and `SBUS Failsafe` to `No Pulses`: PX4 (and ArduPilot) read SBUS on RC IN without further configuration, but SBUS carries no link RSSI for QGC

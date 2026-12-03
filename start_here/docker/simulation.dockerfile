@@ -24,6 +24,8 @@ RUN apt update \
     && rm -rf /var/lib/apt/lists/*
 # Keep OSRF's gz sim visible after sourcing ROS (gz_tools_vendor replaces the default config path)
 ENV GZ_CONFIG_PATH=/usr/share/gz
+# Keep OSRF's Gazebo libraries first after sourcing ROS (ros_gz_bridge's own copies, gz_*_vendor, can be older and break the gz tools)
+RUN echo 'export LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH' >> /root/.bashrc
 # Run with $ gz sim
 
 ################################################################################
