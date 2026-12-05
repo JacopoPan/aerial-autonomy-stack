@@ -1,0 +1,11 @@
+GPS1_TYPE        0        # No GPS receiver
+SIM_GPS_TYPE     0        # No simulated GPS
+EK3_SRC1_POSXY   0        # No GPS for EKF3: horizontal position
+EK3_SRC1_VELXY   0        # No GPS for EKF3: horizontal velocity
+EK3_SRC1_VELZ    0        # No GPS for EKF3: vertical velocity
+
+# ArduPlane only
+AHRS_OPTIONS     3        # No fallback to DCM (stay on EKF3 without a position)
+
+# Undo settings in alti_transition_quad/ardupilot-4.6.params
+ARMING_CHECK     2097142  # All checks except GPS Lock (Bit 3)
