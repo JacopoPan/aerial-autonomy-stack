@@ -23,7 +23,7 @@
 #include "ground_system_msgs/msg/drone_obs.hpp"
 
 // MAVLink Headers, using the common set for GLOBAL_POSITION_INT
-#include "mavlink/common/mavlink.h"
+#include "mavlink/v2.0/common/mavlink.h"
 
 struct DroneData {
     double lat;
