@@ -18,9 +18,12 @@ find_package(std_msgs REQUIRED)
 find_package(ground_system_msgs REQUIRED)
 find_package(vision_msgs REQUIRED)
 
-# Add the CMake module path
-set(CMAKE_MODULE_PATH "/usr/share/cmake/geographiclib" ${CMAKE_MODULE_PATH})
-find_package(GeographicLib REQUIRED)
+# Prefer GeographicLib's CMake config, fall back to Debian's Find module
+find_package(GeographicLib CONFIG QUIET)
+if(NOT GeographicLib_FOUND)
+  list(APPEND CMAKE_MODULE_PATH "/usr/share/cmake/geographiclib")
+  find_package(GeographicLib MODULE REQUIRED)
+endif()
 include_directories(../autopilot_interface/src) # betaflight_stick_constants.hpp, shared with betaflight_interface
 
 add_executable(px4_offboard src/px4_offboard.cpp)
