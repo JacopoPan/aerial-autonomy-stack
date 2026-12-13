@@ -88,6 +88,8 @@ FROM ros2-gcs-gst-mavlink-image AS ground-dev-image
 
 # Install the ROS 2 workspace dependencies
 COPY --from=ground-manifests /src /aas/ground_ws/src
+# Swarm-SLAM's messages, for its visualization and dtc_crematoria
+COPY /_github_clones/cslam_interfaces /aas/ground_ws/src/cslam_interfaces
 WORKDIR /aas/ground_ws
 RUN rosdep update
 RUN apt update && rosdep install --from-paths src/ --ignore-src --rosdistro jazzy -y && apt clean && rm -rf /var/lib/apt/lists/*
@@ -98,6 +100,12 @@ COPY start_here/tests/.clang-tidy /aas/ground_ws/src/.clang-tidy
 # Explicitly use bash, not sh, to source and build the workspace
 RUN bash -c "source /opt/ros/jazzy/setup.bash && colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release"
 # RUN bash -c "source /opt/ros/jazzy/setup.bash && source /aas/github_ws/install/setup.bash && colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release"
+
+# Swarm-SLAM's visualization
+RUN pip3 install --no-cache-dir --retries 5 --no-deps open3d-cpu \
+    && pip3 install --no-cache-dir --retries 5 "numpy<2" dash "flask<3.1" distinctipy numpy-quaternion
+COPY /_github_clones/cslam /aas/github_apps/cslam
+COPY /_github_clones/cslam_visualization /aas/github_apps/cslam_visualization
 
 # Copy resources and configuration files from this repository
 COPY ground/ground_resources/ /aas/ground_resources

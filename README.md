@@ -81,6 +81,7 @@ NUM_QUADS=1 NUM_VTOLS=1 WORLD=swiss_town RTF=3 PLOT=true ./sim_run.sh    # Start
 #  HEADLESS/CAMERA/LIDAR/PX4_ROS2_LIB=true, false
 #  NUM_QUADS/NUM_VTOLS/NUM_TAILS=0, 1, ...
 #  ODOM=none, kissicp, openvins, fastlio, superodom, mimosa (all except "none" require BUILD_ADVANCED_ODOM=true)
+#  CSLAM=true, false (Swarm-SLAM across the drones, requires ODOM=fastlio or mimosa)
 #  WORLD=impalpable_greyness, apple_orchard, crematoria, livo_bench, shibuya_crossing, swiss_town, waterworld
 #  RTF=1, 2, ... (real-time-factor, use 0 for "as fast as possible", PX4_ROS2_LIB=true or AUTOPILOT=betaflight set RTF=1)
 #  INSTANCE=0, 1, ... (integer ID to run multiple parallel simulations)
@@ -135,6 +136,18 @@ ros2 run mission mission --conops crematoria.yaml --ros-args -r __ns:=/Drone$DRO
 
 # Also try `ODOM=kissicp|openvins|fastlio|superodom`
 # And `WORLD=livo_bench ./sim_run.sh` with `ros2 run mission mission --conops livo_bench.yaml`
+```
+
+Run [Swarm-SLAM](https://github.com/MISTLab/Swarm-SLAM) (LiDAR loop closures and pose graph optimization across the drones, over the Zenoh bridge) on top of `fastlio` or `mimosa`, e.g., in the cave world with [`dtc_crematoria_node`](/ground/ground_ws/src/drone_traffic_controller/drone_traffic_controller/dtc_crematoria_node.py):
+```sh
+CSLAM=true ODOM=mimosa NUM_QUADS=3 WORLD=crematoria RTF=2 PLOT=true ./sim_run.sh # Also try `ODOM=fastlio`
+
+# Then, from the Ground's terminal
+ros2 run drone_traffic_controller dtc_crematoria --ros-args -p use_sim_time:=true
+
+# The Ground's RViz shows each drone's keyframes and scans (one color per drone, as the label) once Swarm-SLAM has merged its map into Drone 1's
+
+# From each of the QUAD terminals, the drone's pose in the merged map (at its latest keyframe) is on /r$DRONE_ID/cslam/current_pose_estimate
 ```
 
 ![worlds](https://github.com/user-attachments/assets/97c736df-eba4-456d-9b44-42e19ba20cd9)
@@ -261,6 +274,7 @@ DRONE_ID=1 CAMERA=true LIDAR=false AIR_SUBNET=10.223 HEADLESS=true ./deploy_run.
 #  REMOTE_VIDEO_STREAMS=true, false (cam_0 stream to the ground container, toggle at runtime with topic /enable_remote_video_streams)
 #  VIDEO_STREAM_TRANSPORT=tcp, udp
 #  ODOM=none, kissicp, openvins, fastlio, superodom, mimosa (all except "none" require BUILD_ADVANCED_ODOM=true)
+#  CSLAM=true, false (Swarm-SLAM across the drones, requires ODOM=fastlio or mimosa; with GROUND=true, shows its results)
 ```
 
 On a laptop, start the `ground-image` (QGC, Zenoh, SSH, and GStreamer):

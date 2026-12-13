@@ -1,0 +1,43 @@
+# Swarm-SLAM's LiDAR parameters, based on cslam_experiments' config/graco_lidar.yaml
+# aircraft.yml.erb sets the robot ID and the topics
+# Periods and delays follow the nodes' clock (see cslam_lidar.patch): simulated time in SITL and HITL, wall time on real drones
+/**:
+  ros__parameters:
+    frontend:
+      sensor_type: "lidar"
+      voxel_size: 0.5
+      registration_min_inliers: 60
+      inter_robot_loop_closure_budget: 1
+      inter_robot_detection_period_sec: 5
+      enable_sparsification: true
+      max_queue_size: 10
+      similarity_threshold: 0.7 # Was 0.8: with the pitched sim LiDAR, same-heading keyframes 2 m apart can score 0.7-0.8 (registration_min_inliers gates the false matches)
+      global_descriptors_topic: "global_descriptors"
+      intra_loop_min_inbetween_keyframes: 20
+      detection_publication_period_sec: 0.5
+      detection_publication_max_elems_per_msg: 10 # Was 100: up to 96 KB per message (9.6 KB per descriptor)
+      enable_intra_robot_loop_closures: true
+      keyframe_generation_ratio_distance: 2.0 # Was 0.5 (m): 12 KB/s of descriptors per drone at 2.5 m/s, instead of 48 KB/s
+      pointcloud_odom_approx_time_sync_s: 0.1
+      use_vertex_cover_selection: true
+      map_manager_process_period_ms: 20 # Was 100: the handler processes one queued scan per period, so 100 ms has no margin over the 10 Hz Mid-360
+      global_descriptor_technique: "scancontext"
+    neighbor_management:
+      enable_neighbor_monitoring: true # With false, no drone is ever a neighbor (NeighborMonitor.is_alive() returns None)
+      max_heartbeat_delay_sec: 5.0
+      init_delay_sec: 5.0
+      heartbeat_period_sec: 1.0 # Use an integer >= 1: pose_graph_manager casts it to unsigned int before converting it to ms
+    backend:
+      pose_graph_optimization_start_period_ms: 10000
+      pose_graph_optimization_loop_period_ms: 100
+      max_waiting_time_sec: 60 # Was 3600: a lost pose graph reply stops the optimizations this long
+      enable_broadcast_tf_frames: true
+    evaluation:
+      enable_logs: false
+      log_folder: "results"
+      enable_gps_recording: false
+      gps_topic: "gps/fix"
+      enable_sparsification_comparison: false
+    visualization:
+      enable: true
+      publishing_period_ms: 5000 # Was 1000: the estimates change once per optimization (every 10s)

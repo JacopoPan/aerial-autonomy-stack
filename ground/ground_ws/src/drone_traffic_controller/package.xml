@@ -9,6 +9,8 @@
 
   <depend>rclpy</depend>
   <depend>std_msgs</depend>
+  <depend>visualization_msgs</depend>
+  <depend>cslam_common_interfaces</depend>
 
   <exec_depend>python3-geographiclib</exec_depend>
 
