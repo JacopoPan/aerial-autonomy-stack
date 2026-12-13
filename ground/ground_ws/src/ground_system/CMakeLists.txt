@@ -24,7 +24,8 @@ ament_target_dependencies(ground_system
   std_msgs
   ground_system_msgs
 )
-# SYSTEM: no warnings from MAVLink's generated headers
+
+# SYSTEM silences -Waddress-of-packed-member from MAVLink's generated headers
 target_include_directories(ground_system SYSTEM PRIVATE ${mavlink_INCLUDE_DIRS})
 
 install(TARGETS ground_system
