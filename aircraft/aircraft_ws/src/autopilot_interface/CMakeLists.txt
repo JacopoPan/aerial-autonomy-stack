@@ -15,12 +15,9 @@ find_package(autopilot_interface_msgs REQUIRED)
 find_package(geographic_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 
-# Prefer GeographicLib's CMake config, fall back to Debian's Find module
-find_package(GeographicLib CONFIG QUIET)
-if(NOT GeographicLib_FOUND)
-  list(APPEND CMAKE_MODULE_PATH "/usr/share/cmake/geographiclib")
-  find_package(GeographicLib MODULE REQUIRED)
-endif()
+# Add the CMake module path
+set(CMAKE_MODULE_PATH "/usr/share/cmake/geographiclib" ${CMAKE_MODULE_PATH})
+find_package(GeographicLib REQUIRED)
 
 add_executable(px4_interface src/px4_interface.cpp)
 target_link_libraries(px4_interface ${GeographicLib_LIBRARIES})
