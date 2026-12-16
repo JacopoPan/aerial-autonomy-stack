@@ -190,9 +190,9 @@ windows:
         <% if gnd_container %>
         # MSP (serial 0/UART1, enabled by default) forwarded to the ground container for the Betaflight App
         - while true; do socat TCP:<%= "#{sim_subnet}.90.#{ground_id}" %>:<%= 15761 + 10 * sitl_instance %>,forever,interval=1 TCP:127.0.0.1:<%= 5761 + 10 * sitl_instance %>; sleep 1; done
-        # MAVLink telemetry (serial 2/UART3 enabled in betaflight-2026.6.cli) for ground_system's /tracks
-        - while true; do socat -u TCP:127.0.0.1:<%= 5763 + 10 * sitl_instance %> UDP-SENDTO:<%= "#{sim_subnet}.90.#{ground_id}" %>:<%= 16540 + sitl_instance %>; sleep 1; done
         <% end %>
+        # MAVLink (serial 2/UART3 enabled in betaflight-2026.6.cli): with a ground container, to mavlink-router (for ground_system's /tracks and QGC); without ground container to QGC in the simulation image
+        - while true; do socat TCP:127.0.0.1:<%= 5763 + 10 * sitl_instance %> UDP:<%= gnd_container ? "#{sim_subnet}.90.#{ground_id}:#{16540 + sitl_instance}" : "127.0.0.1:14550" %>; sleep 1; done
   <% end %>
         <% if camera; camera_streams.each do |stream| %>
         - >
@@ -218,11 +218,12 @@ windows:
         - until zenoh-bridge-ros2dds -l tcp/<%= sim_subnet %>.90.<%= sim_id %>:7447; do sleep 1; done
         <% if headless %>
         - echo "Headless mode, not launching QGroundControl."
-        <% elsif autopilot == 'betaflight' %>
+        <% else %>
+        <% if autopilot == 'betaflight' %>
         - python3 /aas/ground_resources/scripts/launch_betaflight_app.py <%= (1..num_quads).map { |drone_id| "tcp://127.0.0.1:#{5761 + 10 * (drone_id - 1)}" }.join(' ') %>
-        <% elsif autopilot == 'px4' || autopilot == 'ardupilot' %>
+        <% end %>
         - >
-          sed -i 's/^virtualJoystick=.*/virtualJoystick=<%= simulated_time && (num_drones == 1) %>/g' /home/qgcuser/.config/QGroundControl/QGroundControl.ini &&
+          sed -i 's/^virtualJoystick=.*/virtualJoystick=<%= simulated_time && (num_drones == 1) && autopilot != 'betaflight' %>/g' /home/qgcuser/.config/QGroundControl/QGroundControl.ini &&
           sed -i 's/^virtualJoystickAutoCenterThrottle=.*/virtualJoystickAutoCenterThrottle=<%= num_quads == 1 %>/g' /home/qgcuser/.config/QGroundControl/QGroundControl.ini &&
           gosu qgcuser /squashfs-root/AppRun &
           (
