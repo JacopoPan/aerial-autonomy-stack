@@ -568,7 +568,6 @@ External repositories (cloned by `sim_build.sh` and `deploy_build.sh`):
 - [`betaflight/betaflight`](https://github.com/betaflight/betaflight) tag/branch: `2026.6.2`
 - [`betaflight/aeroloop_gazebo`](https://github.com/betaflight/aeroloop_gazebo) tag/branch: `gz`
 - [`srmainwaring/asv_wave_sim`](https://github.com/srmainwaring/asv_wave_sim) tag/branch: `master`
-- [`mavlink/c_library_v2`](https://github.com/mavlink/c_library_v2) tag/branch: `master`
 - [`mavlink-router/mavlink-router`](https://github.com/mavlink-router/mavlink-router) tag/branch: `master`
 - [`eProsima/Micro-XRCE-DDS-Agent`](https://github.com/eProsima/Micro-XRCE-DDS-Agent) tag/branch: `master`
 - [`microsoft/onnxruntime`](https://github.com/microsoft/onnxruntime) tag/branch: `v1.32.0`
