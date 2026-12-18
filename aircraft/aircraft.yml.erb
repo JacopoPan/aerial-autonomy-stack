@@ -192,6 +192,7 @@ windows:
                          'superodom' => '/aas/github_ws/src/SuperOdom/super_odometry/ros2.rviz',
                          'mimosa' => '/aas/aircraft_resources/config/rviz_mimosa_ros2.rviz' }[odom]
     odom_topic = { 'kissicp' => '/kiss/odometry', 'openvins' => '/ov_msckf/odomimu', 'fastlio' => '/odometry', 'superodom' => '/laser_odometry', 'mimosa' => '/mimosa_node/graph/odometry' }[odom]
+    odom_body_frame = { 'kissicp' => 'base_link', 'openvins' => 'imu_link', 'fastlio' => 'base_link', 'superodom' => 'livox_frame', 'mimosa' => 'base_link' }[odom] # The odom_topic's pose of each backend (OpenVINS: the IMU, SuperOdom: the LiDAR), so that odom_adapter can move it to base_link
 
     # In simulation only, we copy the RViz view to also add Gazebo's ground truth (re-published by odom_ground_truth.py)
     if simulated_time && odom_rviz_config && File.exist?(odom_rviz_config)
@@ -234,6 +235,7 @@ windows:
       layout: tiled
       panes:
         - ros2 run imu_publisher imu_publisher --ros-args -p autopilot:=<%= autopilot %> -p drone_id:=<%= drone_id %> <%= simulated_time ? '-p use_sim_time:=true' : '' %>
+        - ros2 run odom_adapter odom_adapter --ros-args -p autopilot:=<%= autopilot %> -p drone_id:=<%= drone_id %> -p odom_topic:=<%= odom_topic %> -p body_frame:=<%= odom_body_frame %> <%= simulated_time ? '-p use_sim_time:=true' : '' %>
         - ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id imu_link
         <% if camera; camera_ids.each do |cam_id| %>
         - ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id camera_frame_<%= cam_id %> <%= tf_args(camera_positions[cam_id], camera_quaternion) %>
@@ -307,7 +309,7 @@ windows:
       /offboard_flag
     ]
     rosbag_topics += (1..10).map { |peer_id| "/state_sharing_drone_#{peer_id}" } # Up to 10 drones
-    rosbag_topics << odom_topic if odom_topic
+    rosbag_topics += [odom_topic, '/odom'] if odom_topic
     case autopilot
     when 'px4'
       rosbag_topics += %W[
