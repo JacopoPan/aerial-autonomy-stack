@@ -13,7 +13,7 @@
   num_drones = drone_ids.size
   num_quads = quad_ids.size # Only used to auto-center QGC's virtual joystick in SITL/HITL with a single quad
 
-  autopilot = ENV.fetch('AUTOPILOT', 'px4') # px4, ardupilot (QGC), betaflight (Betaflight App)
+  autopilot = ENV.fetch('AUTOPILOT', 'px4') # px4, ardupilot: QGC; betaflight: Betaflight App and QGC
   cslam = ENV.fetch('CSLAM', 'false') == 'true'
 
   simulated_time = ENV.fetch('SIMULATED_TIME', 'false') == 'true'
@@ -73,18 +73,19 @@ windows:
         - until zenoh-bridge-ros2dds -l tcp/<%= air_subnet %>.90.<%= ground_id %>:7447 -c /aas/ground_resources/comms/zenoh_config_ground.json5; do sleep 1; done
         <% if headless %>
         - echo "Headless mode, not launching QGroundControl."
-        <% elsif autopilot == 'betaflight' %>
-        # One Betaflight App per drone instead of QGC: socat bridges 127.0.0.1:5761 + 10 * (drone_id - 1) (App) to 15761 + 10 * (drone_id - 1) (the simulation container's SITL relay)
+        <% else %>
+        <% if autopilot == 'betaflight' %>
+        # One Betaflight App per drone, besides QGC: socat bridges 127.0.0.1:5761 + 10 * (drone_id - 1) (App) to 15761 + 10 * (drone_id - 1) (the simulation container's SITL relay)
         - >
           <% drone_ids.each do |drone_id| %>
           (while true; do socat TCP-LISTEN:<%= 5761 + 10 * (drone_id - 1) %>,bind=127.0.0.1,reuseaddr TCP-LISTEN:<%= 15761 + 10 * (drone_id - 1) %>,reuseaddr; sleep 1; done) &
           <% end %>
           python3 /aas/ground_resources/scripts/launch_betaflight_app.py <%= drone_ids.map { |drone_id| "tcp://127.0.0.1:#{5761 + 10 * (drone_id - 1)}" }.join(' ') %>
-        <% elsif autopilot == 'px4' || autopilot == 'ardupilot' %>
+        <% end %>
         # QGC offline tiles: export from QGC 5.1 Application Settings -> Maps -> Offline Maps and save them on the host as ~/Downloads/qgcMapCache.qgctiledb
         - >
           [ -f /aas/mounted_downloads_folder/qgcMapCache.qgctiledb ] && gosu qgcuser mkdir -p /home/qgcuser/.cache/QGroundControl/QGroundControl/QGCMapCache && gosu qgcuser cp /aas/mounted_downloads_folder/qgcMapCache.qgctiledb /home/qgcuser/.cache/QGroundControl/QGroundControl/QGCMapCache/qgcMapCache.db;
-          sed -i 's/^virtualJoystick=.*/virtualJoystick=<%= simulated_time && (num_drones == 1) %>/g' /home/qgcuser/.config/QGroundControl/QGroundControl.ini &&
+          sed -i 's/^virtualJoystick=.*/virtualJoystick=<%= simulated_time && (num_drones == 1) && autopilot != 'betaflight' %>/g' /home/qgcuser/.config/QGroundControl/QGroundControl.ini &&
           sed -i 's/^virtualJoystickAutoCenterThrottle=.*/virtualJoystickAutoCenterThrottle=<%= num_quads == 1 %>/g' /home/qgcuser/.config/QGroundControl/QGroundControl.ini &&
           gosu qgcuser /squashfs-root/AppRun &
           (

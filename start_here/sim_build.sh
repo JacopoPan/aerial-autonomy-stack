@@ -38,7 +38,6 @@ REPOS=( # Format: "URL;BRANCH;LOCAL_DIR_NAME"
   "https://github.com/betaflight/aeroloop_gazebo.git;gz;aeroloop_gazebo"
   "https://github.com/srmainwaring/asv_wave_sim.git;master;asv_wave_sim"
   # Ground image
-  "https://github.com/mavlink/c_library_v2.git;master;c_library_v2"
   "https://github.com/mavlink-router/mavlink-router.git;master;mavlink-router"
   # Swarm-SLAM (ground image, and aircraft image with BUILD_ADVANCED_ODOM=true)
   "https://github.com/lajoiepy/cslam_interfaces.git;main;cslam_interfaces"

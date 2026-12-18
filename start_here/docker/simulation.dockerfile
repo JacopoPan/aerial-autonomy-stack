@@ -69,9 +69,7 @@ RUN ln -s /home/arduuser/venv-ardupilot/bin/mavproxy.py /usr/local/bin/mavproxy.
 
 # ArduPilot Gazebo Plugin
 # Based on https://ardupilot.org/dev/docs/sitl-with-gazebo.html
-# Patched with https://github.com/ArduPilot/ardupilot_gazebo/pull/183 (no lock-step deadlock when a SITL connects before Gazebo's first step), drop once merged
 COPY /_github_clones/ardupilot_gazebo /aas/github_apps/ardupilot_gazebo
-COPY simulation/simulation_resources/patches/ardupilot_gazebo-imu-lockstep.patch /aas/github_apps/ardupilot_gazebo-imu-lockstep.patch
 WORKDIR /aas/github_apps/ardupilot_gazebo
 RUN apt update \
     && apt install -y --no-install-recommends \
@@ -80,7 +78,7 @@ RUN apt update \
     && apt clean \
     && rm -rf /var/lib/apt/lists/*
 ENV GZ_VERSION=harmonic
-RUN git apply ../ardupilot_gazebo-imu-lockstep.patch && mkdir build && cd build && \
+RUN mkdir build && cd build && \
     cmake .. -DCMAKE_BUILD_TYPE=Release && \
     make -j$(nproc)
 
