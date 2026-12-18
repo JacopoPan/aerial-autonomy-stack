@@ -72,9 +72,6 @@ RUN meson setup build . --buildtype=release \
     && ninja -C build install
 # Check with $ mavlink-routerd --version
 
-# Add MAVLink 2 C library
-COPY /_github_clones/c_library_v2 /usr/local/include/mavlink/
-
 ################################################################################
 # Copy AAS resources and build AAS ROS2 workspace ##############################
 ################################################################################

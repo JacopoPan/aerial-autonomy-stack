@@ -9,6 +9,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(ground_system_msgs REQUIRED)
+find_package(mavlink REQUIRED)
 
 add_executable(ground_system
   src/ground_system.cpp
@@ -23,6 +24,9 @@ ament_target_dependencies(ground_system
   std_msgs
   ground_system_msgs
 )
+
+# SYSTEM silences -Waddress-of-packed-member from MAVLink's generated headers
+target_include_directories(ground_system SYSTEM PRIVATE ${mavlink_INCLUDE_DIRS})
 
 install(TARGETS ground_system
   DESTINATION lib/${PROJECT_NAME})
