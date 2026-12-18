@@ -5,6 +5,7 @@
   camera = ENV.fetch('CAMERA', 'true') == 'true'
   lidar = ENV.fetch('LIDAR', 'true') == 'true'
   odom = ENV.fetch('ODOM', 'none')
+  cslam = ENV.fetch('CSLAM', 'false') == 'true'
 
   sim_subnet = ENV.fetch('SIM_SUBNET', '10.42')
   air_subnet = ENV.fetch('AIR_SUBNET', '10.22')
@@ -46,6 +47,8 @@
   gz_sim_instantaneous_lidar = simulated_time && sensor_config['sensors']['lidar_intrinsics']['sim_time_slices'] == 1 # In SITL/HITL, with sim_time_slices == 1, all points in a LiDAR frame have the same time
 
   odom_requires_ros2_camera_frames = %w[openvins mimosa].include?(odom) # mimosa also uses openvins
+  cslam_scan_topic = { 'fastlio' => '/cloud_registered_base', 'mimosa' => '/mimosa_node/lidar/geometric/sm_cloud' }[odom] # Swarm-SLAM reads deskewed scans in the odometry's child frame
+  raise "CSLAM=true requires ODOM=fastlio or ODOM=mimosa" if cslam && cslam_scan_topic.nil?
 %>
 
 name: drone
@@ -259,7 +262,7 @@ windows:
         - >
           ros2 run spark_fast_lio spark_lio_mapping --ros-args -r livox:=/livox/lidar -r imu:=/imu_data -p common.lidar_frame:=livox_frame -p common.imu_frame:=imu_link -p common.base_frame:=base_link -p common.visualization_frame:=base
           -p preprocess.scan_line:=4 -p preprocess.blind:=<%= lidar_min_range %> -p mapping.extrinsic_T:="<%= float_list(lidar_position) %>" -p mapping.extrinsic_R:="<%= float_list(lidar_rotation) %>"
-          -p gravity_alignment.enable_gravity_alignment:=false -p publish.scan_publish_en:=true <%= simulated_time ? '-p use_sim_time:=true' : '' %>
+          -p gravity_alignment.enable_gravity_alignment:=false -p publish.scan_publish_en:=true <%= simulated_time ? '-p use_sim_time:=true' : '' %><%= cslam ? ' -p publish.scan_baseframe_pub_en:=true' : '' %>
         - ros2 launch kiss_matcher_ros run_kiss_matcher_sam.launch.yaml start_rviz:=<%= !headless %>
         <% when 'superodom' %>
         # SuperOdom's Livox mode expects the IMU along the LiDAR's axes, imu_transformer rotates /imu_data into livox_frame
@@ -286,6 +289,18 @@ windows:
         <% end %>
   <% end %>
 
+  <% if cslam %>
+  # Swarm-SLAM's LiDAR nodes, as in cslam_experiments' cslam_lidar.launch.py (max_nb_robots 11: DRONE_ID up to 10)
+  - cslam:
+      layout: tiled
+      panes:
+        <% %w[loop_closure_detection_node.py lidar_handler_node.py pose_graph_manager].each do |node| %>
+        - >
+          ros2 run cslam <%= node %> --ros-args -r __ns:=/r<%= drone_id %> --params-file /aas/aircraft_resources/config/cslam_lidar.yaml
+          -p robot_id:=<%= drone_id %> -p max_nb_robots:=11 -p frontend.pointcloud_topic:=<%= cslam_scan_topic %> -p frontend.odom_topic:=<%= odom_topic %> <%= simulated_time ? '-p use_sim_time:=true' : '' %>
+        <% end %>
+  <% end %>
+
   <% if lidar && !simulated_time %>
   # The Mid-360's driver publishes /livox/lidar (xfer_format 0: sensor_msgs/PointCloud2, 1: livox_ros_driver2/CustomMsg), as livox_sim does in simulation
   - livox_driver:
@@ -308,6 +323,8 @@ windows:
     ]
     rosbag_topics += (1..10).map { |peer_id| "/state_sharing_drone_#{peer_id}" } # Up to 10 drones
     rosbag_topics << odom_topic if odom_topic
+    rosbag_topics += %W[/r#{drone_id}/cslam/current_pose_estimate /r#{drone_id}/cslam/keyframe_odom /cslam/viz/pose_graph /cslam/inter_robot_loop_closure] if cslam # Swarm-SLAM's latest estimate, keyframe stamps, optimized keyframes, and loop closures
+    rosbag_topics << '/odom_ground_truth' if simulated_time # Gazebo's pose of the drone (bridged when ODOM != none)
     case autopilot
     when 'px4'
       rosbag_topics += %W[

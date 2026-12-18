@@ -16,6 +16,7 @@ setup(
     entry_points={
         'console_scripts': [
             'dtc_controller = drone_traffic_controller.dtc_controller_node:main',
+            'dtc_crematoria = drone_traffic_controller.dtc_crematoria_node:main',
         ],
     },
 )

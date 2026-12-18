@@ -3,7 +3,7 @@
     ros2dds: {
       allow: {
         publishers: ["/tracks", "/dtc_commands"],
-        subscribers: []
+        subscribers: ["/cslam/viz/pose_graph", "/cslam/viz/keyframe_pointcloud"] // Swarm-SLAM's visualization (CSLAM=true)
       },
       pub_priorities: ["/dtc_commands=2"], // /dtc_commands go out before /tracks (default priority=5)
     }
