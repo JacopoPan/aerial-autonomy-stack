@@ -149,8 +149,12 @@ windows:
     lidar_rotation = rot_matrix(lidar_quaternion)
     lidar_min_range = 0.5 # Closer points (e.g., on the propellers) are ignored
 
-    # SuperOdom and mimosa configuration files
+    # Per-backend settings
+    odom_stamp_offset = 0.0
     case odom
+    when 'kissicp' # KISS-ICP stamps a pose with its LiDAR frame's start, but deskews the frame to its end
+      lidar_rate = simulated_time ? sensor_config['sensors']['lidar_intrinsics']['update_rate'] : 10 # Hz (10: the real Mid-360 default)
+      odom_stamp_offset = 1.0 / lidar_rate unless gz_sim_instantaneous_lidar # One frame, if it deskews
     when 'superodom'
       lidar_in_imu = mat_vec(lidar_rotation.transpose, lidar_position) # IMU-to-LiDAR translation in LiDAR's axes (imu_transformer already rotates /imu_data into livox_frame)
       superodom_calibration_yaml = '/aas/aircraft_resources/config/superodom_calibration.yaml'
@@ -235,7 +239,7 @@ windows:
       layout: tiled
       panes:
         - ros2 run imu_publisher imu_publisher --ros-args -p autopilot:=<%= autopilot %> -p drone_id:=<%= drone_id %> <%= simulated_time ? '-p use_sim_time:=true' : '' %>
-        - ros2 run odom_adapter odom_adapter --ros-args -p autopilot:=<%= autopilot %> -p drone_id:=<%= drone_id %> -p odom_topic:=<%= odom_topic %> -p body_frame:=<%= odom_body_frame %> <%= simulated_time ? '-p use_sim_time:=true' : '' %>
+        - ros2 run odom_adapter odom_adapter --ros-args -p autopilot:=<%= autopilot %> -p drone_id:=<%= drone_id %> -p odom_topic:=<%= odom_topic %> -p body_frame:=<%= odom_body_frame %> -p stamp_offset_s:=<%= odom_stamp_offset %> <%= simulated_time ? '-p use_sim_time:=true' : '' %>
         - ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id imu_link
         <% if camera; camera_ids.each do |cam_id| %>
         - ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id camera_frame_<%= cam_id %> <%= tf_args(camera_positions[cam_id], camera_quaternion) %>
