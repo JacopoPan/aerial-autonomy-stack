@@ -754,6 +754,10 @@ rclcpp_action::GoalResponse PX4Interface::takeoff_handle_goal(const rclcpp_actio
         RCLCPP_ERROR(this->get_logger(), "Takeoff rejected, pre_flight_checks_pass_ is false");
         return rclcpp_action::GoalResponse::REJECT;
     }
+    if (!std::isfinite(lat_) || !std::isfinite(lon_) || !std::isfinite(alt_)) { // Needs a global position; PX4 publishes none without an origin
+        RCLCPP_ERROR(this->get_logger(), "Takeoff rejected, no global position to save as home");
+        return rclcpp_action::GoalResponse::REJECT;
+    }
     if (active_srv_or_act_flag_.exchange(true)) {
         RCLCPP_ERROR(this->get_logger(), "Another service/action is active");
         return rclcpp_action::GoalResponse::REJECT;

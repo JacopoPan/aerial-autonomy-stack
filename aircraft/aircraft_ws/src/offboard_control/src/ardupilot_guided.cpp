@@ -40,8 +40,8 @@ ArdupilotGuided::ArdupilotGuided() : Node("ardupilot_guided"),
     q_.fill(NAN);
     velocity_.fill(NAN);
     angular_velocity_.fill(NAN);
-    kiss_position_.fill(NAN);
-    kiss_q_.fill(NAN);
+    odom_position_.fill(NAN);
+    odom_q_.fill(NAN);
     detect_fix_enu_.fill(NAN);
 
     // Parameters
@@ -110,9 +110,9 @@ ArdupilotGuided::ArdupilotGuided() : Node("ardupilot_guided"),
     yolo_detections_sub_ = this->create_subscription<vision_msgs::msg::Detection2DArray>(
         "/detections", qos_profile_sub, // 15Hz
         std::bind(&ArdupilotGuided::yolo_detections_callback, this, std::placeholders::_1), subscriber_options);
-    kiss_odometry_sub_ = this->create_subscription<nav_msgs::msg::Odometry>(
-        "/kiss/odometry", qos_profile_sub, // 10Hz
-        std::bind(&ArdupilotGuided::kiss_odometry_callback, this, std::placeholders::_1), subscriber_options);
+    odom_sub_ = this->create_subscription<nav_msgs::msg::Odometry>(
+        "/odom", qos_profile_sub, // From odom_adapter, up to 30Hz
+        std::bind(&ArdupilotGuided::odom_callback, this, std::placeholders::_1), subscriber_options);
 
     // Controllers map
     // Examples
@@ -314,16 +314,16 @@ void ArdupilotGuided::yolo_detections_callback(const vision_msgs::msg::Detection
     }
 }
 
-void ArdupilotGuided::kiss_odometry_callback(const nav_msgs::msg::Odometry::SharedPtr msg)
+void ArdupilotGuided::odom_callback(const nav_msgs::msg::Odometry::SharedPtr msg)
 {
     std::unique_lock<std::shared_mutex> lock(node_data_mutex_); // Use unique_lock for data writes
-    kiss_position_[0] = msg->pose.pose.position.x; // ENU
-    kiss_position_[1] = msg->pose.pose.position.y;
-    kiss_position_[2] = msg->pose.pose.position.z;
-    kiss_q_[0] = msg->pose.pose.orientation.w;
-    kiss_q_[1] = msg->pose.pose.orientation.x;
-    kiss_q_[2] = msg->pose.pose.orientation.y;
-    kiss_q_[3] = msg->pose.pose.orientation.z;
+    odom_position_[0] = msg->pose.pose.position.x; // ENU
+    odom_position_[1] = msg->pose.pose.position.y;
+    odom_position_[2] = msg->pose.pose.position.z;
+    odom_q_[0] = msg->pose.pose.orientation.w;
+    odom_q_[1] = msg->pose.pose.orientation.x;
+    odom_q_[2] = msg->pose.pose.orientation.y;
+    odom_q_[3] = msg->pose.pose.orientation.z;
 }
 
 // Callbacks for timers (reentrant group)
@@ -340,12 +340,12 @@ void ArdupilotGuided::ardupilot_interface_printout_callback()
     last_offboard_rate_check_time_ = now;
     RCLCPP_INFO(get_logger(),
                 "\n  Current node time: %.2f seconds\n"
-                "  KISS pos: %.2f %.2f %.2f\n"
+                "  ODOM pos: %.2f %.2f %.2f\n"
                 "  Offboard active:\t%s\n"
                 "  Controller:\t%s\n"
                 "  Offboard loop rate:\t%.2f Hz",
                 this->get_clock()->now().seconds(),
-                kiss_position_[0], kiss_position_[1], kiss_position_[2],
+                odom_position_[0], odom_position_[1], odom_position_[2],
                 offboard_active_ ? "true" : "false",
                 offboard_active_ ? active_controller_name_.c_str() : "None",
                 actual_rate
