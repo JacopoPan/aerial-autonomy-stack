@@ -1,0 +1,30 @@
+Reason for this patch: SuperOdom expects the Livox's built-in IMU, which starts with the LiDAR and shares its axes; AAS feeds it the autopilot's IMU, rotated into livox_frame.
+Changes (featureExtraction.cpp):
+- the parentheses of FAST-LIO's same check (fixed there in 2023), so that min_range drops all closer points (e.g., propellers, Livox's (0, 0, 0) no-return points).
+- ignore the scans received before the first IMU message. Upstream maps them without leveling them, and the first one fixes the map frame to the LiDAR's pose:
+  with a tilted LiDAR (as in AAS), the map and the odometry are tilted. The scans are dropped, not buffered: SuperOdom processes one buffered scan per new scan, so buffering them would delay all later scans.
+
+diff --git a/super_odometry/src/FeatureExtraction/featureExtraction.cpp b/super_odometry/src/FeatureExtraction/featureExtraction.cpp
+index a6dd44d..5c2d9bf 100755
+--- a/super_odometry/src/FeatureExtraction/featureExtraction.cpp
++++ b/super_odometry/src/FeatureExtraction/featureExtraction.cpp
+@@ -515,9 +515,9 @@ namespace super_odometry {
+             point.z=pc_in->points[i].z;
+             point.intensity=pc_in->points[i].time;
+ 
+-            if ((abs(pc_in->points[i].x - pc_in->points[i-1].x) > 1e-7)
++            if (((abs(pc_in->points[i].x - pc_in->points[i-1].x) > 1e-7)
+                 || (abs(pc_in->points[i].y - pc_in->points[i-1].y) > 1e-7)
+-                || (abs(pc_in->points[i].z - pc_in->points[i-1].z) > 1e-7)
++                || (abs(pc_in->points[i].z - pc_in->points[i-1].z) > 1e-7))
+                 && (pc_in->points[i].x * pc_in->points[i].x + pc_in->points[i].y * pc_in->points[i].y + pc_in->points[i].z * pc_in->points[i].z > (block_range * block_range)))
+             {
+                 pc_out_surf->push_back(point);
+@@ -782,6 +782,7 @@ namespace super_odometry {
+             return; 
+ 
+         m_buf.lock();
++        if (imuBuf.empty()) { m_buf.unlock(); return; } // AAS: ignore scans until the first IMU message
+         
+         pcl::PointCloud<point_os::PointcloudXYZITR>::Ptr pointCloud(
+             new pcl::PointCloud<point_os::PointcloudXYZITR>());

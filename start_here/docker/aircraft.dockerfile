@@ -256,9 +256,9 @@ FROM ros2-px4msgs-dds-mavros-yolo-ort-lidar-image AS advanced-odom-true
 
 # Install KISS-ICP, based on https://github.com/PRBonn/kiss-icp/blob/main/README.md
 COPY /_github_clones/kiss-icp /aas/github_ws/src/kiss-icp
-# Patch, for RViz only: with base_frame (base_link), KISS-ICP publishes its local map from the LiDAR's first pose, tilted like the LiDAR; the patch moves it to the odometry's frame
-COPY aircraft/aircraft_resources/patches/kiss_icp_base_frame_map.patch /aas/github_ws/src/
-RUN cd /aas/github_ws/src/kiss-icp && git apply ../kiss_icp_base_frame_map.patch
+# Patch: apply the range filters to the measured ranges (Livox's (0, 0, 0) points), stamp the odometry with the LiDAR frame's end timestamp and, for RViz, move the local map to the odometry's frame
+COPY aircraft/aircraft_resources/patches/kiss_icp.patch /aas/github_ws/src/
+RUN cd /aas/github_ws/src/kiss-icp && git apply ../kiss_icp.patch
 WORKDIR /aas/github_ws
 # Explicitly use bash, not sh, to source and build the workspace
 RUN bash -c "source /opt/ros/jazzy/setup.bash && colcon build --symlink-install --packages-select kiss_icp --cmake-args -DCMAKE_BUILD_TYPE=Release"
@@ -285,8 +285,8 @@ RUN MAKEFLAGS='-j4' NINJAJOBS='-j4' bash -c "source /opt/ros/jazzy/setup.bash &&
 # Install SPARK-FAST-LIO, based on https://github.com/MIT-SPARK/spark-fast-lio#package-how-to-install
 COPY /_github_clones/spark-fast-lio /aas/github_ws/src/spark-fast-lio
 # Patch: spark-fast-lio's Livox input (CustomMsg) is compiled out in ROS2; the patch ports it to livox_ros_driver2 and fixes its compile errors
-COPY aircraft/aircraft_resources/patches/spark_fast_lio_livox_ros_driver2.patch /aas/github_ws/src/
-RUN cd /aas/github_ws/src/spark-fast-lio && git apply ../spark_fast_lio_livox_ros_driver2.patch
+COPY aircraft/aircraft_resources/patches/spark_fast_lio.patch /aas/github_ws/src/
+RUN cd /aas/github_ws/src/spark-fast-lio && git apply ../spark_fast_lio.patch
 WORKDIR /aas/github_ws
 # Explicitly use bash, not sh, to source and build the workspace (sourced, so that CMake finds livox_ros_driver2)
 RUN bash -c "source /opt/ros/jazzy/setup.bash && source /aas/github_ws/install/setup.bash && colcon build --packages-up-to spark_fast_lio --cmake-args -DCMAKE_BUILD_TYPE=Release"
@@ -343,9 +343,9 @@ RUN apt-get update && \
     && apt clean \
     && rm -rf /var/lib/apt/lists/*
 COPY /_github_clones/SuperOdom /aas/github_ws/src/SuperOdom
-# Patch: wait for the IMU so that scans (from a tilted LiDAR) before the first IMU message do not tilt the map
-COPY aircraft/aircraft_resources/patches/superodom_wait_for_imu.patch /aas/github_ws/src/
-RUN cd /aas/github_ws/src/SuperOdom && git apply ../superodom_wait_for_imu.patch
+# Patch: wait for the IMU (so that a tilted LiDAR does not tilt the map) and make min_range work
+COPY aircraft/aircraft_resources/patches/superodom.patch /aas/github_ws/src/
+RUN cd /aas/github_ws/src/SuperOdom && git apply ../superodom.patch
 WORKDIR /aas/github_ws
 # Explicitly use bash, not sh, to source and build the workspace
 RUN bash -c "source /opt/ros/jazzy/setup.bash && source /aas/github_ws/install/setup.bash && colcon build --packages-up-to super_odometry --cmake-args -DCMAKE_BUILD_TYPE=Release"
