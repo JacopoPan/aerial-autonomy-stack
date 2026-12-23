@@ -248,9 +248,9 @@ windows:
           -p data.min_range:=<%= lidar_min_range %> -p data.deskew:=<%= !gz_sim_instantaneous_lidar %>
           -p publish_debug_clouds:=<%= !headless %> <%= simulated_time ? '-p use_sim_time:=true' : '' %>
         <% when 'openvins', 'mimosa' %>
-        # With try_zupt, OpenVINS initializes at rest (before takeoff) rather than waiting for a jerk above init_imu_thresh
+        # With try_zupt, OpenVINS initializes at rest (before takeoff) rather than waiting for a jerk above init_imu_thresh; zupt_only_at_beginning stops its zero-velocity updates once the drone moves
         - >
-          ros2 run ov_msckf run_subscribe_msckf --ros-args -r __ns:=/ov_msckf -p try_zupt:=true -p config_path:=/aas/github_ws/install/ov_msckf/share/ov_msckf/config/euroc_mav/estimator_config.yaml
+          ros2 run ov_msckf run_subscribe_msckf --ros-args -r __ns:=/ov_msckf -p try_zupt:=true -p zupt_only_at_beginning:=true -p config_path:=/aas/github_ws/install/ov_msckf/share/ov_msckf/config/euroc_mav/estimator_config.yaml
           -p imu0_rostopic:=/imu_data -p use_stereo:=<%= stereo_cam %> -p max_cameras:=<%= camera_ids.size %> <%= simulated_time ? '-p use_sim_time:=true' : '' %>
           <% camera_ids.each do |cam_id| %>
           -p cam<%= cam_id %>_rostopic:=/camera_frames_<%= cam_id %> -p cam<%= cam_id %>_T_imu_cam:="<%= float_list(transform_matrix(camera_positions[cam_id], camera_quaternion)) %>" -p cam<%= cam_id %>_intrinsics:="<%= float_list(pinhole_intrinsics) %>" -p cam<%= cam_id %>_distortion_coeffs:="<%= float_list([0] * 4) %>" -p cam<%= cam_id %>_resolution:="[<%= camera_intrinsics['width'] %>, <%= camera_intrinsics['height'] %>]"
