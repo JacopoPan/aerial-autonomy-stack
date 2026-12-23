@@ -15,8 +15,8 @@ and it removed two functions that 4.2 had deprecated, Values::filter and Rot3::q
 - gtsam_utils.cpp: Rot3::toQuaternion instead of Rot3::quaternion.
 
 3. Bug fixes
-- lidar_handler_node.py: loop closures were stored backwards. compute_transform(a, b) returns the pose of a relative to b, and the pose graph
-  expects the pose of keyframe 1 relative to keyframe 0, so the two point clouds are swapped (upstream set the previous order in commit 843352f, 2022).
+- lidar_handler_node.py: undo the argument swap of commit 843352f ("Fix registration", 2022).
+  compute_transform(a, b) returns the pose of a in b. RTAB-Map's computeTransformation(a, b), in rgbd_handler.cpp, returns the opposite.
 - decentralized_pgo.cpp: the visited array is indexed by robot ID but was sized by the number of neighbors, so it was written past its end
   and it was never freed. It is now a std::vector of max_nb_robots_ entries.
 - scancontext_utils.py: a point just below the x axis (e.g., y = -1e-15) has an angle of exactly 360 degrees, which gave sector 60 of 0..59
