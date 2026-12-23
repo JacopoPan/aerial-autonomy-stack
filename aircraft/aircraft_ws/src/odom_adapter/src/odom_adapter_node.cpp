@@ -1,6 +1,6 @@
 // Re-publishes the ODOM backend's odometry as base_link's pose on /odom
 // /odom is ENU: it starts at base_link's first pose with the autopilot's heading (x East)
-// Pose only, no covariance, stamped at the pose's time; max_rate_hz output, rates and latency logged every 10s
+// Pose only, no covariance; max_rate_hz output, rates and latency logged every 10s
 // Naming: a_in_b is frame a's pose in frame b, so a_in_c = b_in_c * a_in_b
 #include <algorithm>
 #include <cmath>
@@ -30,7 +30,6 @@ public:
         odom_topic_ = this->declare_parameter<std::string>("odom_topic", "/kiss/odometry");
         body_frame_ = this->declare_parameter<std::string>("body_frame", "base_link"); // The TF frame whose pose odom_topic gives
         min_period_s_ = 1.0 / this->declare_parameter<double>("max_rate_hz", 30.0); // OpenVINS's odometry comes at IMU rate
-        stamp_offset_ = rclcpp::Duration::from_seconds(this->declare_parameter<double>("stamp_offset_s", 0.0)); // How much later each pose is than its stamp on odom_topic (KISS-ICP: one LiDAR frame, see aircraft.yml.erb)
 
         if (body_frame_ != "base_link") { // To look up base_in_body_
             tf_listener_ = std::make_unique<tf2_ros::TransformListener>(tf_buffer_);
@@ -61,7 +60,6 @@ private:
     std::string odom_topic_;
     std::string body_frame_;
     double min_period_s_;
-    rclcpp::Duration stamp_offset_{0, 0};
 
     tf2_ros::Buffer tf_buffer_;
     std::unique_ptr<tf2_ros::TransformListener> tf_listener_;
@@ -99,11 +97,11 @@ private:
                 return;
             }
         }
-        const rclcpp::Time stamp = rclcpp::Time(msg.header.stamp, RCL_ROS_TIME) + stamp_offset_; // The pose's time
+        const rclcpp::Time stamp(msg.header.stamp, RCL_ROS_TIME);
         const auto & p = msg.pose.pose;
         const Eigen::Isometry3d body_in_backend = Eigen::Translation3d(p.position.x, p.position.y, p.position.z) * Eigen::Quaterniond(p.orientation.w, p.orientation.x, p.orientation.y, p.orientation.z).normalized();
         const Eigen::Isometry3d base_in_backend = body_in_backend * base_in_body_;
-        if (msg.header.stamp == builtin_interfaces::msg::Time{} || !base_in_backend.matrix().allFinite()) {
+        if (stamp.nanoseconds() == 0 || !base_in_backend.matrix().allFinite()) {
             RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000, "Skipping odometry without stamp or with NaNs");
             return;
         }
@@ -155,7 +153,7 @@ private:
         stats_.sent++;
 
         Odometry odom; // Pose only, no covariance
-        odom.header.stamp = stamp;
+        odom.header.stamp = msg.header.stamp;
         odom.header.frame_id = "odom";
         odom.child_frame_id = "base_link";
         odom.pose.pose = tf2::toMsg(base_in_odom_);
