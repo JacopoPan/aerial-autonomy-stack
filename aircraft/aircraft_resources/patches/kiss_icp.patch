@@ -1,0 +1,70 @@
+Reason for this patch: AAS runs KISS-ICP with base_frame:=base_link on /livox/lidar, whose clouds have header.frame_id livox_frame and the stamp of their first point.
+Changes:
+- Preprocessing: apply min_range and max_range to the measured ranges. Upstream applies them after deskewing, which moves Livox's (0, 0, 0) no-return points off the origin
+  by up to the frame's motion: past min_range (0.5m), they enter the map.
+- OdometryServer: stamp KISS-ICP odometry and TF with the Livox frame's last point. KISS-ICP deskews each frame to its last point, so that is when its pose is;
+  upstream KISS-ICP stamps the pose with the header, making it appear as if it was from one frame earlier (i.e. 0.1s on the Mid-360, 1/update_rate in simulation).
+- PublishClouds (visualization-only fix): when base_frame_ is set and differs from header.frame_id, KISS-ICP publishes the odometry of base_frame_ (/kiss/odometry, TF odom_lidar -> base_link)
+  from its first pose, but the local map (/kiss/local_map) from header.frame_id's first pose: with a tilted LiDAR, RViz would draw a tilted map. Move the local map to the odometry frame.
+
+diff --git a/cpp/kiss_icp/core/Preprocessing.cpp b/cpp/kiss_icp/core/Preprocessing.cpp
+index 9a9ee38..6451c11 100644
+--- a/cpp/kiss_icp/core/Preprocessing.cpp
++++ b/cpp/kiss_icp/core/Preprocessing.cpp
+@@ -84,12 +84,12 @@ std::vector<Eigen::Vector3d> Preprocessor::Preprocess(const std::vector<Eigen::V
+     }();
+     std::vector<Eigen::Vector3d> preprocessed_frame;
+     preprocessed_frame.reserve(deskewed_frame.size());
+-    std::for_each(deskewed_frame.cbegin(), deskewed_frame.cend(), [&](const auto &point) {
+-        const double point_range = point.norm();
++    for (size_t idx = 0; idx < frame.size(); ++idx) {
++        const double point_range = frame[idx].norm(); // AAS: the measured range (deskewing moves Livox's (0, 0, 0) no-return points off the origin)
+         if (point_range < max_range_ && point_range > min_range_) {
+-            preprocessed_frame.emplace_back(point);
++            preprocessed_frame.emplace_back(deskewed_frame[idx]);
+         }
+-    });
++    }
+     preprocessed_frame.shrink_to_fit();
+     return preprocessed_frame;
+ }
+diff --git a/ros/src/OdometryServer.cpp b/ros/src/OdometryServer.cpp
+index c4b0fbb..0e16d15 100644
+--- a/ros/src/OdometryServer.cpp
++++ b/ros/src/OdometryServer.cpp
+@@ -171,11 +171,19 @@ void OdometryServer::RegisterFrame(const sensor_msgs::msg::PointCloud2::ConstSha
+     // Extract the last KISS-ICP pose, ego-centric to the LiDAR
+     const Sophus::SE3d kiss_pose = kiss_icp_->pose();
+ 
++    // AAS: the pose and the deskewed frame are at the frame's last point, the header at its first: stamp them with the last point's time
++    auto header = msg->header;
++    if (const auto field = utils::GetTimestampField(msg); field && field->name == "timestamp") {  // Livox: each point's time, ns
++        double last_ns = 0.0;
++        for (sensor_msgs::PointCloud2ConstIterator<double> t(*msg, "timestamp"); t != t.end(); ++t) last_ns = std::max(last_ns, *t);
++        if (last_ns > 0.0) header.stamp = rclcpp::Time(static_cast<int64_t>(last_ns));
++    }
++
+     // Spit the current estimated pose to ROS msgs handling the desired target frame
+-    PublishOdometry(kiss_pose, msg->header);
++    PublishOdometry(kiss_pose, header);
+     // Publishing these clouds is a bit costly, so do it only if we are debugging
+     if (publish_debug_clouds_) {
+-        PublishClouds(frame, keypoints, msg->header);
++        PublishClouds(frame, keypoints, header);
+     }
+ }
+ 
+@@ -226,7 +234,12 @@ void OdometryServer::PublishOdometry(const Sophus::SE3d &kiss_pose,
+ void OdometryServer::PublishClouds(const std::vector<Eigen::Vector3d> &frame,
+                                    const std::vector<Eigen::Vector3d> &keypoints,
+                                    const std_msgs::msg::Header &header) {
+-    const auto kiss_map = kiss_icp_->LocalMap();
++    auto kiss_map = kiss_icp_->LocalMap();
++    // With a base_frame, the odometry frame is the first base_frame pose (see PublishOdometry): move the map there too
++    if (!base_frame_.empty() && base_frame_ != header.frame_id) {
++        const Sophus::SE3d cloud2base = LookupTransform(base_frame_, header.frame_id, tf2_buffer_);
++        for (auto &point : kiss_map) point = cloud2base * point;
++    }
+ 
+     frame_publisher_->publish(std::move(EigenToPointCloud2(frame, header)));
+     kpoints_publisher_->publish(std::move(EigenToPointCloud2(keypoints, header)));
