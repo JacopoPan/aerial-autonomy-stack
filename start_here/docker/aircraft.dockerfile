@@ -343,7 +343,7 @@ RUN apt-get update && \
     && apt clean \
     && rm -rf /var/lib/apt/lists/*
 COPY /_github_clones/SuperOdom /aas/github_ws/src/SuperOdom
-# Patch: wait for the IMU (so that a tilted LiDAR does not tilt the map) and make min_range work
+# Patch: wait for the IMU (so that a tilted LiDAR does not tilt the map), make min_range work, and process the scans without delay
 COPY aircraft/aircraft_resources/patches/superodom.patch /aas/github_ws/src/
 RUN cd /aas/github_ws/src/SuperOdom && git apply ../superodom.patch
 WORKDIR /aas/github_ws
