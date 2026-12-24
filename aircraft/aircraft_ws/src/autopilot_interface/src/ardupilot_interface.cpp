@@ -53,7 +53,7 @@ ArdupilotInterface::ArdupilotInterface() : Node("ardupilot_interface"),
     // MAVROS Publishers
     rclcpp::QoS qos_profile_pub(10);  // Depth of 10
     qos_profile_pub.durability(rclcpp::DurabilityPolicy::TransientLocal);  // Or rclcpp::DurabilityPolicy::Volatile
-    setpoint_pos_pub_= this->create_publisher<GeoPoseStamped>("/mavros/setpoint_position/global", qos_profile_pub);
+    setpoint_pos_pub_= this->create_publisher<GlobalPositionTarget>("/mavros/setpoint_raw/global", qos_profile_pub);
 
     // Offboard flag publisher
     offboard_flag_pub_ = this->create_publisher<autopilot_interface_msgs::msg::OffboardFlag>("/offboard_flag", qos_profile_pub);
@@ -407,14 +407,15 @@ void ArdupilotInterface::set_reposition_callback(const std::shared_ptr<autopilot
     }
     double yaw_enu_rad = yaw_enu_deg * M_PI / 180.0;
     for (int i = 0; i < REPOSITION_PUB_RETRIES; ++i) { // Send multiple times for robustness
-        auto msg = geographic_msgs::msg::GeoPoseStamped();
+        auto msg = GlobalPositionTarget();
         msg.header.stamp = this->get_clock()->now();
-        msg.header.frame_id = "map";
-        msg.pose.position.latitude = des_lat;
-        msg.pose.position.longitude = des_lon;
-        msg.pose.position.altitude = home_alt_ + desired_alt; // Altitude in MSL/relative to takeoff
-        msg.pose.orientation.w = cos(yaw_enu_rad / 2.0);
-        msg.pose.orientation.z = sin(yaw_enu_rad / 2.0);
+        msg.coordinate_frame = GlobalPositionTarget::FRAME_GLOBAL_INT; // Altitude in MSL
+        msg.type_mask = GlobalPositionTarget::IGNORE_VX | GlobalPositionTarget::IGNORE_VY | GlobalPositionTarget::IGNORE_VZ
+                        | GlobalPositionTarget::IGNORE_AFX | GlobalPositionTarget::IGNORE_AFY | GlobalPositionTarget::IGNORE_AFZ; // We only use position and yaw
+        msg.latitude = des_lat;
+        msg.longitude = des_lon;
+        msg.altitude = static_cast<float>(home_alt_ + desired_alt); // home_alt_ in MSL, desired_alt relative to takeoff
+        msg.yaw = static_cast<float>(yaw_enu_rad);
         setpoint_pos_pub_->publish(msg);
         std::this_thread::sleep_for(std::chrono::milliseconds(REPOSITION_REQ_DELAY_MS)); // Add a small delay between publishes
     }

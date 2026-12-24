@@ -102,7 +102,7 @@ RUN for i in 1 2 3; do \
         test -r /usr/share/GeographicLib/geoids/egm96-5.pgm && break; \
         sleep 5; \
     done && test -r /usr/share/GeographicLib/geoids/egm96-5.pgm
-# Run with $ ros2 launch mavros apm.launch fcu_url:=[URI]
+# Run with $ ros2 launch mavros apm.launch namespace:=mavros fcu_url:=[URI]
 
 ################################################################################
 # Add GStreamer, OpenCV, and Ultralytics YOLO ##################################
