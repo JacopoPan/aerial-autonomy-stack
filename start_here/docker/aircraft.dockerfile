@@ -114,7 +114,7 @@ RUN for i in 1 2 3; do \
         GeoidEval --input-string "45.5477 8.9389" && break; \
         sleep 5; \
     done && GeoidEval --input-string "45.5477 8.9389"
-# Run with $ ros2 launch mavros apm.launch fcu_url:=[URI]
+# Run with $ ros2 launch mavros apm.launch namespace:=mavros fcu_url:=[URI]
 
 ################################################################################
 # Add GStreamer, OpenCV, and Ultralytics YOLO ##################################
