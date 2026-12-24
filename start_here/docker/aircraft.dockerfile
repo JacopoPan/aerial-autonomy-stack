@@ -302,7 +302,7 @@ RUN mkdir Sophus \
     && cmake .. -DBUILD_TESTS=OFF \
     && make -j$(nproc) \
     && make install
-# gtsam on 2024's commit https://github.com/borglab/gtsam/commit/4abef92, also required by KISS-Matcher
+# GTSAM at https://github.com/borglab/gtsam/commit/4abef92 (April 2024, version 4.3a0), the commit in SuperOdom's install instructions; also used by KISS-Matcher and Swarm-SLAM
 WORKDIR /aas/github_apps/
 RUN mkdir gtsam \
     && wget --tries=5 --retry-connrefused --retry-on-http-error=429,500,502,503,504 --waitretry=10 --timeout=30 -O /tmp/repo_archive.tar.gz https://github.com/borglab/gtsam/archive/4abef92.tar.gz \
@@ -312,6 +312,9 @@ RUN mkdir gtsam \
     && cmake -DGTSAM_USE_SYSTEM_EIGEN=ON -DGTSAM_BUILD_WITH_MARCH_NATIVE=OFF -DGTSAM_BUILD_EXAMPLES_ALWAYS=OFF .. \
     && make -j$(nproc) \
     && make install
+# Fix two header bugs of GTSAM 4abef92 (fixed in 4.3.0) for users of GncOptimizer.h (e.g. Swarm-SLAM): cephes.h includes the uninstalled dllexport.h, chi_squared_quantile is not inline
+RUN cp /aas/github_apps/gtsam/gtsam/3rdparty/cephes/dllexport.h /usr/local/include/gtsam/3rdparty/cephes/ \
+    && sed -i 's/^double chi_squared_quantile/inline double chi_squared_quantile/' /usr/local/include/gtsam/nonlinear/internal/ChiSquaredInverse.h
 # f68321e tag is release 2.1.0 https://github.com/ceres-solver/ceres-solver/releases/tag/2.1.0
 WORKDIR /aas/github_apps/
 RUN apt-get update && \
@@ -379,7 +382,7 @@ RUN mkdir -p gtsam_points \
     && echo "gtsam_points minimal_updated ${SHA} $(find gtsam_points -maxdepth 1 -type f -printf '%TF\n' | head -1)" >> /aas/repo_dep_branch_heads.txt
 WORKDIR /aas/mimosa_custom_gtsam_ws
 # Explicitly use bash, not sh, to source and build the workspace
-# Build mimosa's GTSAM fork and gtsam_points with -DBUILD_SHARED_LIBS=OFF -DGTSAM_BUILD_SHARED_LIBRARY=OFF, not to shadow the system-wide GTSAM used by SuperOdom, KISS-Matcher
+# Build mimosa's GTSAM fork and gtsam_points with -DBUILD_SHARED_LIBS=OFF -DGTSAM_BUILD_SHARED_LIBRARY=OFF, not to shadow the system-wide GTSAM used by SuperOdom, KISS-Matcher, Swarm-SLAM
 RUN bash -c "source /opt/ros/jazzy/setup.bash && source /aas/github_ws/install/setup.bash && \
     colcon build --packages-select gtsam gtsam_points --cmake-args -DCMAKE_BUILD_TYPE=Release \
     -DGTSAM_POSE3_EXPMAP=ON -DGTSAM_ROT3_EXPMAP=ON -DGTSAM_USE_QUATERNIONS=ON -DGTSAM_USE_SYSTEM_EIGEN=ON -DGTSAM_BUILD_WITH_MARCH_NATIVE=OFF -DGTSAM_BUILD_EXAMPLES_ALWAYS=OFF -DGTSAM_WITH_TBB=OFF \
@@ -388,6 +391,31 @@ RUN bash -c "source /opt/ros/jazzy/setup.bash && source /aas/github_ws/install/s
 # Build the rest of the mimosa workspace with the static GTSAM from mimosa's fork (limiting resource usage to avoid freezes on resource-constrained hosts)
 RUN MAKEFLAGS='-j4' NINJAJOBS='-j4' bash -c "source /opt/ros/jazzy/setup.bash && source /aas/github_ws/install/setup.bash && source /aas/mimosa_custom_gtsam_ws/install/setup.bash && \
     colcon build --packages-up-to mimosa --packages-skip gtsam gtsam_points --cmake-args -DCMAKE_BUILD_TYPE=Release -DCONFIG_UTILS_BUILD_TESTS=OFF -DCONFIG_UTILS_BUILD_DEMOS=OFF"
+
+# Install Swarm-SLAM's LiDAR pipeline, based on https://lajoiepy.github.io/cslam_documentation/html/md_startup_instructions.html
+COPY /_github_clones/cslam /aas/github_ws/src/cslam
+COPY /_github_clones/cslam_interfaces /aas/github_ws/src/cslam_interfaces
+# Patch: LiDAR nodes only (no RTAB-Map), built against the GTSAM above (4abef92), with bug fixes, timers on the node's clock
+COPY aircraft/aircraft_resources/patches/cslam_lidar.patch /aas/github_ws/src/
+RUN cd /aas/github_ws/src/cslam && git apply ../cslam_lidar.patch
+WORKDIR /aas/github_ws
+# Skip rtabmap and rtabmap_conversions: rtabmap would install ROS's GTSAM 4.2.0, whose libgtsam.so.4 would shadow the system-wide GTSAM
+RUN apt-get update \
+    && rosdep install --from-paths src/cslam src/cslam_interfaces --ignore-src --rosdistro jazzy -y --skip-keys "rtabmap rtabmap_conversions" \
+    && apt clean \
+    && rm -rf /var/lib/apt/lists/*
+# open3d without its Jupyter dependencies and Flask<3.1: they need psutil>=7 and blinker>=1.9, pip cannot upgrade Debian's python3-psutil and python3-blinker
+RUN pip3 install --no-cache-dir --retries 5 --no-deps open3d \
+    && pip3 install --no-cache-dir --retries 5 dash "flask<3.1" numba networkx scipy sortedcontainers
+# TEASER++'s Python bindings (not on PyPI)
+RUN mkdir -p /aas/github_apps/TEASER-plusplus \
+    && SHA=$(git ls-remote https://github.com/MIT-SPARK/TEASER-plusplus.git refs/heads/master | cut -f1) && [ -n "$SHA" ] \
+    && wget --tries=5 --retry-connrefused --retry-on-http-error=429,500,502,503,504 --waitretry=10 --timeout=30 -O /tmp/repo_archive.tar.gz https://github.com/MIT-SPARK/TEASER-plusplus/archive/${SHA}.tar.gz \
+    && tar -xzf /tmp/repo_archive.tar.gz -C /aas/github_apps/TEASER-plusplus --strip-components=1 && rm /tmp/repo_archive.tar.gz \
+    && echo "TEASER-plusplus master ${SHA} $(find /aas/github_apps/TEASER-plusplus -maxdepth 1 -type f -printf '%TF\n' | head -1)" >> /aas/repo_dep_branch_heads.txt \
+    && pip3 install --no-cache-dir --retries 5 /aas/github_apps/TEASER-plusplus
+# Explicitly use bash, not sh, to source and build the workspace
+RUN bash -c "source /opt/ros/jazzy/setup.bash && source /aas/github_ws/install/setup.bash && colcon build --packages-select cslam_common_interfaces cslam --cmake-args -DCMAKE_BUILD_TYPE=Release"
 
 ################################################################################
 # Add analysis tools and YOLO models ###########################################
