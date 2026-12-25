@@ -5,6 +5,8 @@
   camera = ENV.fetch('CAMERA', 'true') == 'true'
   lidar = ENV.fetch('LIDAR', 'true') == 'true'
   odom = ENV.fetch('ODOM', 'none')
+  fuse_odom_in_ap = ENV.fetch('FUSE_ODOM_IN_AP', 'false') == 'true'
+  start_lla = ENV.fetch('START_LLA', '') # The drone's start point, for autopilot_interface when GNSS=contested|none, to set the origin and fuse ODOM
 
   sim_subnet = ENV.fetch('SIM_SUBNET', '10.42')
   air_subnet = ENV.fetch('AIR_SUBNET', '10.22')
@@ -192,7 +194,9 @@ windows:
                          'superodom' => '/aas/github_ws/src/SuperOdom/super_odometry/ros2.rviz',
                          'mimosa' => '/aas/aircraft_resources/config/rviz_mimosa_ros2.rviz' }[odom]
     odom_topic = { 'kissicp' => '/kiss/odometry', 'openvins' => '/ov_msckf/odomimu', 'fastlio' => '/odometry', 'superodom' => '/laser_odometry', 'mimosa' => '/mimosa_node/graph/odometry' }[odom]
-    odom_body_frame = { 'kissicp' => 'base_link', 'openvins' => 'imu_link', 'fastlio' => 'base_link', 'superodom' => 'livox_frame', 'mimosa' => 'base_link' }[odom] # The odom_topic's pose of each backend (OpenVINS: the IMU, SuperOdom: the LiDAR), so that odom_adapter can move it to base_link
+    odom_body_frame = { 'kissicp' => 'base_link', 'openvins' => 'imu_link', 'fastlio' => 'base_link', 'superodom' => drone_type == 'tail' ? 'livox_frame' : 'base_link', 'mimosa' => 'base_link' }[odom] # The frame of the odom_topic's pose, for odom_adapter to move it to base_link (SuperOdom: the LiDAR, with its axes leveled at the start)
+    # Tailsitters stand on their tail, but base_link's x axis points to the nose (up) for ArduPilot (while it is still the horizon for PX4)
+    nose_up = (drone_type == 'tail' && autopilot == 'ardupilot')
 
     # In simulation only, we copy the RViz view to also add Gazebo's ground truth (re-published by odom_ground_truth.py)
     if simulated_time && odom_rviz_config && File.exist?(odom_rviz_config)
@@ -235,7 +239,7 @@ windows:
       layout: tiled
       panes:
         - ros2 run imu_publisher imu_publisher --ros-args -p autopilot:=<%= autopilot %> -p drone_id:=<%= drone_id %> <%= simulated_time ? '-p use_sim_time:=true' : '' %>
-        - ros2 run odom_adapter odom_adapter --ros-args -p autopilot:=<%= autopilot %> -p drone_id:=<%= drone_id %> -p odom_topic:=<%= odom_topic %> -p body_frame:=<%= odom_body_frame %> <%= simulated_time ? '-p use_sim_time:=true' : '' %>
+        - ros2 run odom_adapter odom_adapter --ros-args -p autopilot:=<%= autopilot %> -p drone_id:=<%= drone_id %> -p odom_topic:=<%= odom_topic %> -p body_frame:=<%= odom_body_frame %> <%= nose_up ? '-p nose_up:=true' : '' %> <%= fuse_odom_in_ap ? '-p fuse_odom_in_ap:=true' : '' %> <%= simulated_time ? '-p use_sim_time:=true' : '' %>
         - ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id imu_link
         <% if camera; camera_ids.each do |cam_id| %>
         - ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id camera_frame_<%= cam_id %> <%= tf_args(camera_positions[cam_id], camera_quaternion) %>

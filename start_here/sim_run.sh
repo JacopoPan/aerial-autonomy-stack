@@ -65,6 +65,10 @@ if [[ "$PX4_ROS2_LIB" == "true" && "$RTF" != "1.0" ]]; then echo "WARNING: PX4_R
 if [[ "$AUTOPILOT" == "betaflight" && "$RTF" != "1.0" ]]; then echo "WARNING: AUTOPILOT=betaflight sets RTF=1.0 (was RTF=$RTF)" >&2; RTF=1.0; fi
 print_envvars
 
+# The autopilots fuse ODOM's odometry when the GNSS is contested or none
+FUSE_ODOM_IN_AP=false
+if [[ "$ODOM" != "none" && "$GNSS" != "nominal" ]]; then FUSE_ODOM_IN_AP=true; fi
+
 # Set unique subnets and container/network names based on INSTANCE
 SIM_BYTE_1=$(echo "$SIM_SUBNET" | cut -d'.' -f1)
 SIM_BYTE_2=$(echo "$SIM_SUBNET" | cut -d'.' -f2)
@@ -219,6 +223,8 @@ if [[ "$HITL" == "false" ]]; then
   # Initialize a counter for the drone IDs
   DRONE_ID=1 # 1, 2, .., N drones
 
+  source "${SCRIPT_DIR}/../simulation/simulation_resources/scripts/spawn_points_utils.sh" # For spawn_lla
+
   # Function to launch the aircraft containers
   launch_aircraft_containers() {
     local drone_type=$1
@@ -232,7 +238,7 @@ if [[ "$HITL" == "false" ]]; then
         --env DISPLAY=$DISPLAY --env QT_X11_NO_MITSHM=1 --env NVIDIA_DRIVER_CAPABILITIES=all --env XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR --env GST_DEBUG=3 \
         --env __NV_PRIME_RENDER_OFFLOAD=1 --env __GLX_VENDOR_LIBRARY_NAME=nvidia \
         --env AUTOPILOT=$AUTOPILOT --env HEADLESS=$HEADLESS --env CAMERA=$CAMERA --env LIDAR=$LIDAR --env ODOM=$ODOM --env PX4_ROS2_LIB=$PX4_ROS2_LIB \
-        --env DRONE_TYPE=$drone_type --env DRONE_ID=$DRONE_ID \
+        --env DRONE_TYPE=$drone_type --env DRONE_ID=$DRONE_ID --env FUSE_ODOM_IN_AP=$FUSE_ODOM_IN_AP --env START_LLA=$(spawn_lla "$AUTOPILOT" "$drone_type" "$i" "$WORLD") \
         --env SIMULATED_TIME=true \
         --env SIM_SUBNET=$SIM_SUBNET --env AIR_SUBNET=$AIR_SUBNET --env SIM_ID=$SIM_ID --env GROUND_ID=$GROUND_ID \
         --env GND_CONTAINER=$GND_CONTAINER \

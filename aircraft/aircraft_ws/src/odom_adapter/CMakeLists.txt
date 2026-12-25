@@ -8,7 +8,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
-find_package(std_msgs REQUIRED)
+find_package(sensor_msgs REQUIRED)
 find_package(px4_msgs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(tf2_eigen REQUIRED)
@@ -16,7 +16,7 @@ find_package(Eigen3 REQUIRED)
 
 add_executable(odom_adapter src/odom_adapter_node.cpp)
 
-ament_target_dependencies(odom_adapter rclcpp nav_msgs geometry_msgs std_msgs px4_msgs tf2_ros tf2_eigen)
+ament_target_dependencies(odom_adapter rclcpp nav_msgs geometry_msgs sensor_msgs px4_msgs tf2_ros tf2_eigen)
 target_link_libraries(odom_adapter Eigen3::Eigen)
 
 install(TARGETS

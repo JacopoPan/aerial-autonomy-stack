@@ -16,11 +16,13 @@ BASE_WORLD_WITH_PATH=$2
 QUAD_MODEL_PATH="/aas/simulation_resources/aircraft_models/iris_with_betaflight"
 OUTPUT_FILE="$(dirname "$BASE_WORLD_WITH_PATH")/populated_betaflight.sdf"
 
+source "$(dirname "$0")/spawn_points_utils.sh"
+
 echo "Creating ${NUM_QUADS} Betaflight quadcopter(s)..."
 cp "$BASE_WORLD_WITH_PATH" "$OUTPUT_FILE"
 for DRONE_ID in $(seq 1 "$NUM_QUADS"); do
   # The BetaflightPlugin ports (9002/9003) are offset like those of each SITL (betaflight_SITL.elf --port-offset in simulation.yml.erb)
   sed "s|<portOffset>0<|<portOffset>$(( 10 * (DRONE_ID - 1) ))<|" "${QUAD_MODEL_PATH}/model.sdf" > "${QUAD_MODEL_PATH}/model_${DRONE_ID}.sdf"
   # Insert the model right before the closing </world> tag, at the same positions as the PX4 and ArduPilot quads
-  sed -i "/<\/world>/i <include><uri>model://iris_with_betaflight/model_${DRONE_ID}.sdf</uri><name>iris_with_betaflight_${DRONE_ID}</name><pose>$(( 2 * (DRONE_ID - 1) )) $(( 2 * (DRONE_ID - 1) )) 0.5 0 0 0</pose></include>" "$OUTPUT_FILE"
+  sed -i "/<\/world>/i <include><uri>model://iris_with_betaflight/model_${DRONE_ID}.sdf</uri><name>iris_with_betaflight_${DRONE_ID}</name><pose>$(spawn_xy betaflight quad "$DRONE_ID") 0.5 0 0 0</pose></include>" "$OUTPUT_FILE"
 done
