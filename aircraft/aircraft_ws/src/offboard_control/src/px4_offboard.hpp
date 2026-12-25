@@ -110,7 +110,7 @@ private:
     // Perception subscribers
     rclcpp::Subscription<ground_system_msgs::msg::SwarmObs>::SharedPtr ground_tracks_sub_;
     rclcpp::Subscription<vision_msgs::msg::Detection2DArray>::SharedPtr yolo_detections_sub_;
-    rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr kiss_odometry_sub_;
+    rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
 
     // Subscribers variables
     double lat_, lon_, alt_, alt_ellipsoid_;
@@ -126,8 +126,8 @@ private:
     double true_airspeed_m_s_;
     int vehicle_type_;
     bool is_vtol_, is_vtol_tailsitter_;
-    std::array<double, 3> kiss_position_;
-    std::array<double, 4> kiss_q_;
+    std::array<double, 3> odom_position_;
+    std::array<double, 4> odom_q_;
     ground_system_msgs::msg::SwarmObs::SharedPtr ground_tracks_;
     vision_msgs::msg::Detection2DArray::SharedPtr yolo_detections_;
 
@@ -167,7 +167,7 @@ private:
     // Callbacks for perception subscribers
     void ground_tracks_callback(const ground_system_msgs::msg::SwarmObs::SharedPtr msg);
     void yolo_detections_callback(const vision_msgs::msg::Detection2DArray::SharedPtr msg);
-    void kiss_odometry_callback(const nav_msgs::msg::Odometry::SharedPtr msg);
+    void odom_callback(const nav_msgs::msg::Odometry::SharedPtr msg);
 
     // Utility
     double steer_to_waypoint(TrajectorySetpoint &trajectory_ref, const std::array<double, 3> &waypoint_ned_m, const std::array<double, 3> &look_at_ned_m, double v_max_ms);

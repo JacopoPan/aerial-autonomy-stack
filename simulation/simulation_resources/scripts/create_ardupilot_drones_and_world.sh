@@ -16,6 +16,8 @@ NUM_VTOLS=$2
 NUM_TAILS=$3
 BASE_WORLD_WITH_PATH=$4
 
+source "$(dirname "$0")/spawn_points_utils.sh"
+
 # Paths to the base models
 QUAD_MODEL_PATH="/aas/simulation_resources/aircraft_models/iris_with_ardupilot"
 VTOL_MODEL_PATH="/aas/simulation_resources/aircraft_models/alti_transition_quad"
@@ -83,21 +85,21 @@ DRONE_ID=0
 for i in $(seq 1 $NUM_QUADS); do
   DRONE_ID=$((DRONE_ID + 1))
   create_model "$QUAD_MODEL_PATH" "$DRONE_ID"
-  MODEL_XML="    <include>\n      <uri>model://iris_with_ardupilot_${DRONE_ID}</uri>\n      <pose degrees=\"true\">$(( (i-1) * 2 )) $(( (i-1) * 2 )) 0.5 0 0 0</pose>\n    </include>\n"
+  MODEL_XML="    <include>\n      <uri>model://iris_with_ardupilot_${DRONE_ID}</uri>\n      <pose degrees=\"true\">$(spawn_xy ardupilot quad "$i") 0.5 0 0 0</pose>\n    </include>\n"
   ALL_MODELS_XML+=$MODEL_XML
 done
 # Loop for VTOLs
 for i in $(seq 1 $NUM_VTOLS); do
   DRONE_ID=$((DRONE_ID + 1))
   create_model "$VTOL_MODEL_PATH" "$DRONE_ID"
-  MODEL_XML="    <include>\n      <uri>model://alti_transition_quad_${DRONE_ID}</uri>\n      <pose degrees=\"true\">$(( (i-1) * 2 )) $(( 3 + (i-1) * 2 )) 0.5 0 0 0</pose>\n    </include>\n"
+  MODEL_XML="    <include>\n      <uri>model://alti_transition_quad_${DRONE_ID}</uri>\n      <pose degrees=\"true\">$(spawn_xy ardupilot vtol "$i") 0.5 0 0 0</pose>\n    </include>\n"
   ALL_MODELS_XML+=$MODEL_XML
 done
 # Loop for tails
 for i in $(seq 1 $NUM_TAILS); do
   DRONE_ID=$((DRONE_ID + 1))
   create_model "$TAIL_MODEL_PATH" "$DRONE_ID"
-  MODEL_XML="    <include>\n      <uri>model://swan_k1_hwing_${DRONE_ID}</uri>\n      <pose degrees=\"true\">$(( (i-1) * 2 )) $(( 6 + (i-1) * 2 )) 0.25 0 -90 0</pose>\n    </include>\n"
+  MODEL_XML="    <include>\n      <uri>model://swan_k1_hwing_${DRONE_ID}</uri>\n      <pose degrees=\"true\">$(spawn_xy ardupilot tail "$i") 0.25 0 -90 0</pose>\n    </include>\n"
   ALL_MODELS_XML+=$MODEL_XML
 done
 # Insert the models right before the closing </world> tag
