@@ -6,6 +6,7 @@
   lidar = ENV.fetch('LIDAR', 'true') == 'true'
   odom = ENV.fetch('ODOM', 'none')
   gnss = ENV.fetch('GNSS', 'nominal')
+  fuse_odom_in_ap = ENV.fetch('FUSE_ODOM_IN_AP', 'false') == 'true'
 
   sim_subnet = ENV.fetch('SIM_SUBNET', '10.42')
   sim_id = ENV.fetch('ROS_DOMAIN_ID', '100')
@@ -175,6 +176,12 @@ windows:
           PX4_PARAM_SYS_HAS_GPS=0 PX4_PARAM_SIM_GPS_USED=0
           <% elsif gnss == 'contested' %>
           <%= gnss_contested_envvars %>
+          <% end %>
+          <% if fuse_odom_in_ap # Position from /odom; height from the barometer (trusted, and not calibrated with the GNSS) %>
+          PX4_PARAM_EKF2_EV_CTRL=1 PX4_PARAM_EKF2_DELAY_MAX=300 PX4_PARAM_EKF2_BARO_NOISE=0.5 PX4_PARAM_EKF2_GND_EFF_DZ=0 PX4_PARAM_SENS_BAR_AUTOCAL=0
+          <% if gnss == 'contested' # Also the GNSS lat/lon and 3D velocity (bits 0, 2): with /odom trusted to 2cm, a noisy (2-6m) GNSS only corrects slow drift %>
+          PX4_PARAM_EKF2_GPS_CTRL=5 PX4_PARAM_EKF2_GPS_P_NOISE=0.02 PX4_PARAM_EKF2_EVP_NOISE=0.02
+          <% end %>
           <% end %>
           /aas/github_apps/PX4-Autopilot/build/px4_sitl_default/bin/px4 -i <%= sitl_instance %>
   <% elsif autopilot == 'ardupilot' %>

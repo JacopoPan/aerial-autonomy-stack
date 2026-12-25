@@ -53,6 +53,9 @@ PX4Interface::PX4Interface() : Node("px4_interface"),
     ABORT_REPOSITION_ALT = this->declare_parameter<double>("abort_reposition_alt", 100.0); // Altitude (m) of the hover/loiter triggered when aborting an action
     // Parameters - Whether to use PX4 ROS2 Interface Lib and custom modes
     PX4_ROS2_LIB = this->declare_parameter<bool>("px4_ros2_lib", false); // False to use PX4's standard Offboard mode, True to fly with PX4 ROS2 Interface Lib modes ("AAS <controller>")
+    // Parameters - Whether PX4 fuses /odom with GNSS=contested|none
+    FUSE_ODOM_IN_AP = this->declare_parameter<bool>("fuse_odom_in_ap", false); // Note: False leaves PX4's origin to its GNSS, True sends START_LLA if PX4 has no origin
+    START_LLA = this->declare_parameter<std::vector<double>>("start_lla", {0.0, 0.0, 0.0}); // Latitude, longitude, altitude (AMSL) of the start point, only used if fuse_odom_in_ap is true
 
     // PX4 publishers
     rclcpp::QoS qos_profile_pub(10);  // Depth of 10
@@ -200,6 +203,19 @@ void PX4Interface::status_callback(const VehicleStatus::SharedPtr msg)
         aircraft_fsm_state_ = PX4InterfaceState::STARTED; // Reset PX4 interface state after a disarm (hoping the vehicle is ok)
         // Note: If a mid-action disarm occurs between an action loop's telemetry snapshot and its subsequent FSM write, the loop may temporarily overwrite this reset to STARTED.
         // This is acceptable because this condition will re-fire on the next VehicleStatus message (i.e., self-healing).
+    }
+
+    // With GNSS=none, force the PX4 origin to the position from parameter start_lla (with contested, the GNSS already sets it)
+    // PX4 fuses /odom, but has no origin (not sent before xy_valid_: PX4 would get a wrong altitude and magnetic declination)
+    if (FUSE_ODOM_IN_AP && xy_valid_ && !xy_global_) {
+        send_vehicle_command(
+            100000,  // VEHICLE_CMD_SET_GPS_GLOBAL_ORIGIN
+            0.0, 0.0, 0.0, 0.0,  // Unused parameters
+            START_LLA[0],  // Latitude
+            START_LLA[1],  // Longitude
+            START_LLA[2],  // Altitude
+            0  // Confirmation
+        );
     }
 }
 void PX4Interface::airspeed_callback(const AirspeedValidated::SharedPtr msg)

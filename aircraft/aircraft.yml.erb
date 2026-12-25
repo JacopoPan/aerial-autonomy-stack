@@ -66,7 +66,7 @@ windows:
       panes:
         - clear && echo "So nice to have you with us, this is the aircraft <%= drone_id %> container.<%= simulated_time ? '' : ' Once done, stop it with tmux kill-server.' %>"
         <% if autopilot == 'px4' %>
-        - ros2 run autopilot_interface px4_interface --ros-args -r __ns:=/Drone<%= drone_id %> <%= simulated_time ? '-p use_sim_time:=true' : '' %> <%= px4_ros2_lib ? '-p px4_ros2_lib:=true' : '' %>
+        - ros2 run autopilot_interface px4_interface --ros-args -r __ns:=/Drone<%= drone_id %> <%= simulated_time ? '-p use_sim_time:=true' : '' %> <%= px4_ros2_lib ? '-p px4_ros2_lib:=true' : '' %> <% if fuse_odom_in_ap %>-p fuse_odom_in_ap:=true -p start_lla:="[<%= start_lla %>]"<% end %>
         <% elsif autopilot == 'ardupilot' %>
         - ros2 run autopilot_interface ardupilot_interface --ros-args -r __ns:=/Drone<%= drone_id %> <%= simulated_time ? '-p use_sim_time:=true' : '' %>
         <% elsif autopilot == 'betaflight' %>

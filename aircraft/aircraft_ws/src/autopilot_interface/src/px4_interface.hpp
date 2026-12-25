@@ -83,6 +83,9 @@ private:
     double ABORT_REPOSITION_ALT;
     // Parameters - Whether to use PX4 ROS2 Interface Lib and custom modes
     bool PX4_ROS2_LIB;
+    // Parameters - Whether PX4 fuses /odom with GNSS=contested|none
+    bool FUSE_ODOM_IN_AP;
+    std::vector<double> START_LLA;
 
     std::shared_mutex node_data_mutex_;
     const GeographicLib::Geodesic& geod = GeographicLib::Geodesic::WGS84();
