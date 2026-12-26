@@ -153,6 +153,12 @@ windows:
         model_name = "swan_k1_hwing_#{drone_id}"
       end
       model_dir = "/aas/simulation_resources/aircraft_models/#{base_models[drone_type]}"
+      # ArduPilot parameter files, injected below with --defaults (comma-separated, the last file to set a parameter wins)
+      ardu_defaults += ",#{model_dir}/ardupilot-4.6.params"
+      # No GNSS: no GPS receiver, and no GPS in EKF3's sources
+      ardu_defaults += ",#{model_dir}/ardupilot-4.6-gnss_none.params" if gnss == 'none'
+      # Fuse ODOM into ArduPilot: position from /odom when the GNSS is poor or missing; height from the barometer (trusted)
+      ardu_defaults += ',/aas/simulation_resources/aircraft_models/ardupilot-4.6-odom.params' if fuse_odom_in_ap
     elsif autopilot == 'betaflight'
       model_name = "iris_with_betaflight_#{drone_id}"
     end
@@ -191,15 +197,12 @@ windows:
         # "105 5" streams HIGHRES_IMU (id 105, float gyro and accelerometer) every 5 ms (200 Hz) on channel 2 (--serial2, MAVROS) for imu_publisher's /imu_data
         - >
           sleep <%= sitl_instance * 0.5 %> && mkdir -p /aas/ardu_sitl_<%= drone_id %> && cd /aas/ardu_sitl_<%= drone_id %> &&
-          echo "105 5" > message-intervals-chan2.txt &&
-          <% if gnss == 'contested' %>
-          <%= gnss_contested_envvars %>
-          <% end %>
+          echo "105 5" > message-intervals-chan2.txt && <%= gnss_contested_envvars if gnss == 'contested' %>
           /aas/github_apps/ardupilot/build/sitl/bin/<%= ardu_bin %> -S --model JSON
           -I <%= sitl_instance %> --sysid <%= drone_id %>
           --speedup <%= speedup %>
           --home <%= world_sdf_home %>
-          --defaults <%= ardu_defaults %>,<%= model_dir %>/ardupilot-4.6.params<%= ",#{model_dir}/ardupilot-4.6-gnss_none.params" if gnss == 'none' %>
+          --defaults <%= ardu_defaults %>
           --serial0=tcp:0
           --serial1=udpclient:<%= gnd_container ? "#{sim_subnet}.90.#{ground_id}:#{16540 + sitl_instance}" : "127.0.0.1:#{14550 + sitl_instance}" %> --serial2=udpclient:<%= "#{sim_subnet}.90.#{drone_id}" %>:8888
   <% elsif autopilot == 'betaflight' %>

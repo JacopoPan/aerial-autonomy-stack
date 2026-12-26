@@ -61,6 +61,9 @@ RUN useradd -m -s /bin/bash arduuser \
     && USER=arduuser SKIP_AP_GIT_CHECK=1 PIP_ONLY_BINARY=wxpython gosu arduuser bash ./Tools/environment_install/install-prereqs-ubuntu.sh -y \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
+# Cherry-pick an EKF3 fix from ArduPilot 4.7 (104c7f84, which needs 40ed9f6e): fuse /odom with its own accuracy, not with the one reported by the GNSS
+RUN FIXES="40ed9f6e6403833f0b7fb56cf4469fd9d43932ab 104c7f84bff331b60752147df84f513c63bd9c06" \
+    && git fetch --depth 2 origin $FIXES && git cherry-pick --no-commit $FIXES
 # Apply a custom patch to simulate the GNSS-denied/degraded model in simulation_resources/patches/gnss_contested.h
 COPY simulation/simulation_resources/patches/gnss_contested.h /aas/github_apps/ardupilot/libraries/SITL/gnss_contested.h
 COPY simulation/simulation_resources/patches/ardupilot-4.6.3-gnss.patch /aas/github_apps/ardupilot-4.6.3-gnss.patch

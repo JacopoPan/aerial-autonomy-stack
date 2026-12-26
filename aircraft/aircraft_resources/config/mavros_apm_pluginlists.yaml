@@ -38,3 +38,4 @@
       - waypoint          # For mission manipulation
       - rc_io             # For RC override
       - vfr_hud           # For airspeed and altitude info
+      - odometry          # For /mavros/odometry/out, published by odom_adapter_node.cpp

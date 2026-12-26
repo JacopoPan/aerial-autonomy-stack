@@ -99,7 +99,7 @@ done
 for i in $(seq 1 $NUM_TAILS); do
   DRONE_ID=$((DRONE_ID + 1))
   create_model "$TAIL_MODEL_PATH" "$DRONE_ID"
-  MODEL_XML="    <include>\n      <uri>model://swan_k1_hwing_${DRONE_ID}</uri>\n      <pose degrees=\"true\">$(spawn_xy ardupilot tail "$i") 0.25 0 -90 0</pose>\n    </include>\n"
+  MODEL_XML="    <include>\n      <uri>model://swan_k1_hwing_${DRONE_ID}</uri>\n      <pose degrees=\"true\">$(spawn_xy ardupilot tail "$i") 0.36 0 -90 0</pose>\n    </include>\n"
   ALL_MODELS_XML+=$MODEL_XML
 done
 # Insert the models right before the closing </world> tag
