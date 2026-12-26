@@ -129,8 +129,16 @@ windows:
         model_name = "quadtailsitter_#{sitl_instance}"
       end
       # PX4 parameters, injected below as PX4_PARAM_<name> env vars (https://docs.px4.io/v1.17/en/advanced_config/parameter_reference)
-      uxrce_dds_ag_ip = "#{sim_subnet}.90.#{drone_id}".split('.').map(&:to_i).pack('C*').unpack1('l>') # Agent IP as a signed 32-bit integer
-      uxrce_dds_ptcfg = 2 # Custom participant, defined in the aircraft container to keep DDS off the radio
+      px4_params = {
+        UXRCE_DDS_AG_IP: "#{sim_subnet}.90.#{drone_id}".split('.').map(&:to_i).pack('C*').unpack1('l>'), # Agent IP as a signed 32-bit integer
+        UXRCE_DDS_PTCFG: 2 # Custom participant, defined in the aircraft container to keep DDS off the radio
+      }
+      # No GNSS: SYS_HAS_GPS=0 makes PX4 ignore the GPS, SIM_GPS_USED=0 prevents QGC from reporting visible satellites
+      px4_params.update(SYS_HAS_GPS: 0, SIM_GPS_USED: 0) if gnss == 'none'
+      # Fuse ODOM into PX4: position from /odom; height from the barometer (trusted, and not calibrated with the GNSS)
+      px4_params.update(EKF2_EV_CTRL: 1, EKF2_DELAY_MAX: 300, EKF2_BARO_NOISE: 0.5, EKF2_GND_EFF_DZ: 0, SENS_BAR_AUTOCAL: 0) if fuse_odom_in_ap
+      # Fuse ODOM with noisy GNSS: also the GNSS lat/lon and 3D velocity (bits 0, 2); with /odom trusted to 2cm, a noisy (2-6m) GNSS only corrects slow drift
+      px4_params.update(EKF2_GPS_CTRL: 5, EKF2_GPS_P_NOISE: 0.02, EKF2_EVP_NOISE: 0.02) if fuse_odom_in_ap && gnss == 'contested'
     elsif autopilot == 'ardupilot'
       ap_params = '/aas/github_apps/ardupilot/Tools/autotest'
       case drone_type
@@ -171,18 +179,8 @@ windows:
           sleep <%= sitl_instance * 0.5 %> &&
           PX4_GZ_STANDALONE=1 PX4_GZ_WORLD=<%= world %> PX4_GZ_MODEL_NAME=<%= model_name %>
           PX4_SYS_AUTOSTART=<%= autostart %> ROS_DOMAIN_ID=<%= drone_id %> <%= gnd_container ? "AAS_GROUND_IP=#{sim_subnet}.90.#{ground_id}" : "" %>
-          PX4_UXRCE_DDS_NS="Drone<%= drone_id %>" PX4_PARAM_UXRCE_DDS_AG_IP=<%= uxrce_dds_ag_ip %> PX4_PARAM_UXRCE_DDS_PTCFG=<%= uxrce_dds_ptcfg %> PX4_UXRCE_DDS_PORT=8888
-          <% if gnss == 'none' # SYS_HAS_GPS=0 makes PX4 ignore the GPS, SIM_GPS_USED=0 prevents QGC from reporting visible satellites %>
-          PX4_PARAM_SYS_HAS_GPS=0 PX4_PARAM_SIM_GPS_USED=0
-          <% elsif gnss == 'contested' %>
-          <%= gnss_contested_envvars %>
-          <% end %>
-          <% if fuse_odom_in_ap # Position from /odom; height from the barometer (trusted, and not calibrated with the GNSS) %>
-          PX4_PARAM_EKF2_EV_CTRL=1 PX4_PARAM_EKF2_DELAY_MAX=300 PX4_PARAM_EKF2_BARO_NOISE=0.5 PX4_PARAM_EKF2_GND_EFF_DZ=0 PX4_PARAM_SENS_BAR_AUTOCAL=0
-          <% if gnss == 'contested' # Also the GNSS lat/lon and 3D velocity (bits 0, 2): with /odom trusted to 2cm, a noisy (2-6m) GNSS only corrects slow drift %>
-          PX4_PARAM_EKF2_GPS_CTRL=5 PX4_PARAM_EKF2_GPS_P_NOISE=0.02 PX4_PARAM_EKF2_EVP_NOISE=0.02
-          <% end %>
-          <% end %>
+          PX4_UXRCE_DDS_NS="Drone<%= drone_id %>" PX4_UXRCE_DDS_PORT=8888 <%= gnss_contested_envvars if gnss == 'contested' %>
+          <%= px4_params.map { |name, value| "PX4_PARAM_#{name}=#{value}" }.join(' ') %>
           /aas/github_apps/PX4-Autopilot/build/px4_sitl_default/bin/px4 -i <%= sitl_instance %>
   <% elsif autopilot == 'ardupilot' %>
   - ardu_sitl_<%= drone_id %>:
