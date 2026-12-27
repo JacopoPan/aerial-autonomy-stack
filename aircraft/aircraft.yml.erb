@@ -70,7 +70,7 @@ windows:
         <% elsif autopilot == 'ardupilot' %>
         - ros2 run autopilot_interface ardupilot_interface --ros-args -r __ns:=/Drone<%= drone_id %> <%= simulated_time ? '-p use_sim_time:=true' : '' %> <% if fuse_odom_in_ap %>-p fuse_odom_in_ap:=true -p start_lla:="[<%= start_lla %>]"<% end %>
         <% elsif autopilot == 'betaflight' %>
-        - until ros2 run autopilot_interface betaflight_interface --ros-args -r __ns:=/Drone<%= drone_id %> -p device:=<%= simulated_time ? "tcp://#{sim_subnet}.90.#{sim_id}:#{5762 + 10 * (drone_id - 1)}" : '/dev/ttyACM0' %> -p acc_1g:=<%= simulated_time ? 256 : 2048 %> <%= simulated_time ? '-p use_sim_time:=true' : '' %>; do sleep 2; done
+        - until ros2 run autopilot_interface betaflight_interface --ros-args -r __ns:=/Drone<%= drone_id %> -p device:=<%= simulated_time ? "tcp://#{sim_subnet}.90.#{sim_id}:#{5762 + 10 * (drone_id - 1)}" : '/dev/ttyACM0' %> -p acc_1g:=<%= simulated_time ? 256 : 2048 %> <%= simulated_time ? '-p use_sim_time:=true' : '' %> <% if fuse_odom_in_ap %>-p fuse_odom_in_ap:=true -p start_lla:="[<%= start_lla %>]"<% end %>; do sleep 2; done
         <% end %>
 
   - offboard_stateshare_dtc:

@@ -36,7 +36,7 @@ index ef0fd81..1775fb6 100644
 @@ -42,6 +55,17 @@ void setVirtualGPS(double latitude, double longitude, double altiutude, double s
      gpsVirtualData.acc.vAcc = 500; // vertical_pos_accuracy - convert cm to mm
      gpsVirtualData.acc.sAcc = 400; // horizontal_vel_accuracy - convert cm to mm
-     gpsVirtualData.dop.pdop = 10; // hdop in 4.4 and earlier, pdop in 4.5 and above
+     gpsVirtualData.dop.pdop = 100; // AAS: tells Betaflight that this is a good GPS (DOP 1.00); upstream's 10 (0.10) is below the valid range, so Betaflight 2026.6 trusted the GPS less
 +    if (aasNumSat >= 0) { // AAS: contested GNSS
 +        gpsVirtualData.numSat = (uint8_t)aasNumSat;
 +    }
@@ -73,8 +73,8 @@ index 4e5c209..ebc4696 100644
  #include "dyad.h"
  #include "udplink.h"
 @@ -288,6 +289,8 @@ static void sendMotorUpdate(void)
- #define SITL_GPS_NOISE_M        0.2     // White position noise, per ENU axis
- #define SITL_GPS_VEL_NOISE_MS   0.05    // White velocity noise, per ENU axis
+ #define SITL_GPS_NOISE_M        0.02    // White position noise, per ENU axis
+ #define SITL_GPS_VEL_NOISE_MS   0.02    // White velocity noise, per ENU axis
  
 +static aas_gnss_t aasGnss; // AAS: contested GNSS state
 +

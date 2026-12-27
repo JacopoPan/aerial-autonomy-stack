@@ -1,8 +1,10 @@
 serial_tcp.c: TCP ports from 5760 + --port-offset, to run multiple SITL instances
 msp.c, msp_protocol_v2_betaflight.h: new MSP2_POSITION_ESTIMATE (the position, velocity, GPS origin, and status POS HOLD flies on), for the companion computer
+msp.c, msp_protocol_v2_betaflight.h, position_estimator.c/.h: new MSP2_SENSOR_ODOMETRY, the horizontal position from the companion computer's odometry, fused in the position estimate
 mavlink.c, mavlink_mission.c: MAVLink system ID from --sysid (was 1), to tell drones apart when running multiple SITL instances
-sitl.c: --port-offset (UDP 9001-9004) and --sysid to run multiple SITL instances; realistic GPS noise (1 m wander over 60 s, 0.2 m noise, 0.05 m/s, 10 Hz, one fix late)
+sitl.c: --port-offset (UDP 9001-9004) and --sysid to run multiple SITL instances; GPS noise similar to PX4 SITL's (2 cm, 2 cm/s), 10 Hz, one fix late
 sitl.c: (bugfixes) ignores state sent before the virtual sensors exist; no clock stall at start; accelerometer X and attitude in Betaflight's frames (X was negated, heading 180 deg off)
+gps_virtual.c: (bugfix) tell Betaflight this is a good GPS (DOP 1.00): upstream's 0.10 is below the range valid since 2026.6
 sitl_gyro.h: (bugfix) yaw rate negated for Gazebo
 target.h: MAVLink telemetry on, for ground_system
 
@@ -20,8 +22,83 @@ index a922cc7..8c9a16a 100644
  
  static const struct serialPortVTable tcpVTable; // Forward
  static tcpPort_t tcpSerialPorts[SERIAL_PORT_COUNT];
+diff --git a/src/main/flight/position_estimator.c b/src/main/flight/position_estimator.c
+index 2d98b52..c358789 100644
+--- a/src/main/flight/position_estimator.c
++++ b/src/main/flight/position_estimator.c
+@@ -83,6 +83,7 @@
+ #define R_BARO_ALT          1500.0f     // cm^2 lower value favours rapid baro changes
+ #define R_RANGEFINDER_ALT    100.0f     // cm^2
+ #define R_OPTICALFLOW_VEL    400.0f     // (cm/s)^2 at max quality
++#define R_ODOMETRY_POS        25.0f     // cm^2, AAS: /odom is taken as right within 5 cm (a good GPS within 22 cm), so the position follows /odom
+ 
+ #define GRAVITY_CMSS        980.665f
+ 
+@@ -111,6 +112,8 @@ static bool rangefinderSampleAltitudeCm(float *altCm, float maxRangeCm)
+ }
+ #endif
+ 
++static timeUs_t lastOdometryUs = 0; // AAS: last MSP2_SENSOR_ODOMETRY
++
+ // True while armed if horizontal fusion should run (POS_HOLD, rescue, GPS, and/or optical flow).
+ static bool positionEstimatorWantXYFusion(void)
+ {
+@@ -155,6 +158,10 @@ static bool positionEstimatorWantXYFusion(void)
+     }
+ #endif
+ 
++    if (lastOdometryUs && cmpTimeUs(micros(), lastOdometryUs) < MEASUREMENT_TIMEOUT_US) { // AAS
++        return true;
++    }
++
+     return false;
+ }
+ 
+@@ -566,6 +573,17 @@ static void feedOpticalFlowMeasurements(timeUs_t nowUs)
+ #endif
+ }
+ 
++// AAS: MSP2_SENSOR_ODOMETRY, the horizontal position (cm from the arming point) from a companion computer's odometry
++void positionEstimatorFuseOdometry(int32_t eastCm, int32_t northCm)
++{
++    lastOdometryUs = micros();
++    if (xyEnabled) {
++        kalmanUpdatePosition(&kfEast, eastCm, R_ODOMETRY_POS);
++        kalmanUpdatePosition(&kfNorth, northCm, R_ODOMETRY_POS);
++        lastXYMeasurementUs = lastOdometryUs;
++    }
++}
++
+ static void crossCalibrateOffsets(sensorCalEntry_t *sources, int count, float kfPosition)
+ {
+     bool hasAnchor = false;
+diff --git a/src/main/flight/position_estimator.h b/src/main/flight/position_estimator.h
+index 4d52654..9f84328 100644
+--- a/src/main/flight/position_estimator.h
++++ b/src/main/flight/position_estimator.h
+@@ -40,6 +40,7 @@ typedef struct positionEstimate3d_s {
+ 
+ void positionEstimatorInit(void);
+ void positionEstimatorUpdate(void);
++void positionEstimatorFuseOdometry(int32_t eastCm, int32_t northCm); // AAS: MSP2_SENSOR_ODOMETRY
+ 
+ // Request XY fusion (normally automatic from armed state / sensors / modes).
+ // May re-initialize kfEast/kfNorth when transitioning to enabled; disabling stops prediction only.
+diff --git a/src/main/io/gps_virtual.c b/src/main/io/gps_virtual.c
+index ef0fd81..173c5e0 100644
+--- a/src/main/io/gps_virtual.c
++++ b/src/main/io/gps_virtual.c
+@@ -41,7 +41,7 @@ void setVirtualGPS(double latitude, double longitude, double altiutude, double s
+     gpsVirtualData.acc.hAcc = 500; // horizontal_pos_accuracy - convert cm to mm
+     gpsVirtualData.acc.vAcc = 500; // vertical_pos_accuracy - convert cm to mm
+     gpsVirtualData.acc.sAcc = 400; // horizontal_vel_accuracy - convert cm to mm
+-    gpsVirtualData.dop.pdop = 10; // hdop in 4.4 and earlier, pdop in 4.5 and above
++    gpsVirtualData.dop.pdop = 100; // AAS: tells Betaflight that this is a good GPS (DOP 1.00); upstream's 10 (0.10) is below the valid range, so Betaflight 2026.6 trusted the GPS less
+     gpsVirtualData.llh.lon = (int32_t)(longitude * GPS_DEGREES_DIVIDER);
+     gpsVirtualData.llh.lat = (int32_t)(latitude * GPS_DEGREES_DIVIDER);
+     gpsVirtualData.llh.altCm = (int32_t)(altiutude * 100.0); // alt, cm
 diff --git a/src/main/msp/msp.c b/src/main/msp/msp.c
-index 61d49bf..14bafa7 100644
+index 61d49bf..3139931 100644
 --- a/src/main/msp/msp.c
 +++ b/src/main/msp/msp.c
 @@ -88,7 +88,9 @@
@@ -61,15 +138,33 @@ index 61d49bf..14bafa7 100644
      case MSP_SONAR_ALTITUDE:
  #if defined(USE_RANGEFINDER)
          sbufWriteU32(dst, rangefinderGetLatestAltitude());
+@@ -3982,6 +4004,16 @@ RAM_CODE static mspResult_e mspProcessInCommand(mspDescriptor_t srcDesc, int16_t
+         break;
+ #endif
+ 
++    case MSP2_SENSOR_ODOMETRY: { // AAS
++        const int32_t eastCm = sbufReadU32(src);
++        const int32_t northCm = sbufReadU32(src);
++        positionEstimatorFuseOdometry(eastCm, northCm);
++#ifdef USE_POSITION_HOLD
++        setTaskEnabled(TASK_POSHOLD, true); // Betaflight starts this task at boot only with a GPS or an optical flow sensor: with GNSS=none, /odom starts it
++#endif
++        break;
++    }
++
+ #ifdef USE_GPS
+     case MSP2_SENSOR_GPS:
+         (void)sbufReadU8(src);              // instance
 diff --git a/src/main/msp/msp_protocol_v2_betaflight.h b/src/main/msp/msp_protocol_v2_betaflight.h
-index 7ed9dd2..61d5240 100644
+index 7ed9dd2..260c944 100644
 --- a/src/main/msp/msp_protocol_v2_betaflight.h
 +++ b/src/main/msp/msp_protocol_v2_betaflight.h
-@@ -36,6 +36,7 @@
+@@ -36,6 +36,8 @@
  #define MSP2_SET_BATTERY_PROFILE            0x300F
  #define MSP2_CLI_SETTING                    0x3010
  #define MSP2_CLI_SETTING_INFO               0x3011
 +#define MSP2_POSITION_ESTIMATE              0x3012  // AAS: estimated ENU position and velocity, GPS origin, and POS HOLD status
++#define MSP2_SENSOR_ODOMETRY                0x3013  // AAS: position (cm east and north of the arming point) from a companion computer's odometry
  
  // MSP2_SET_TEXT and MSP2_GET_TEXT variable types
  #define MSP2TEXT_PILOT_NAME                      1
@@ -146,13 +241,13 @@ index ee216ef..cb024c2 100644
      udpSend(&pwmLink, &pwmPkt, sizeof(servo_packet));
  }
  
-+// AAS: errors of a real receiver for the virtual GPS (0 for a perfect one): 10 Hz fixes, each published one period after
++// AAS: small errors for the virtual GPS, similar to PX4 SITL's (0 for a perfect one): 10 Hz fixes, each published one period after
 +// its measurement, with a slowly wandering position error (first-order Gauss-Markov) and white noise
 +#define SITL_GPS_PERIOD_S       0.1     // gps_update_rate_hz = 10, also the fix delay
-+#define SITL_GPS_WANDER_M       1.0     // Standard deviation of the slow position error, per ENU axis
++#define SITL_GPS_WANDER_M       0.02    // Standard deviation of the slow position error, per ENU axis
 +#define SITL_GPS_WANDER_TAU_S   60.0    // Correlation time of the slow position error
-+#define SITL_GPS_NOISE_M        0.2     // White position noise, per ENU axis
-+#define SITL_GPS_VEL_NOISE_MS   0.05    // White velocity noise, per ENU axis
++#define SITL_GPS_NOISE_M        0.02    // White position noise, per ENU axis
++#define SITL_GPS_VEL_NOISE_MS   0.02    // White velocity noise, per ENU axis
 +
 +static double sitlGpsNoise(double sigma) // Normal sample (Box-Muller), the same sequence in every run
 +{
