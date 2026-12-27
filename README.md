@@ -16,6 +16,7 @@ https://github.com/user-attachments/assets/57e5bc91-8bee-4bae-8f81-a9aacef471e7
 - **PX4, ArduPilot, and Betaflight multi-vehicle** simulation (**quadrotors, quadplane VTOLs, and tailsitters**)
 - ROS2 action-based autopilot interface (*via* XRCE-DDS, MAVROS, or MSP)
 - **YOLO** (with ONNX GPU Runtimes) and **LiDAR/visual-inertial odometry** (KISS-ICP, OpenVINS, FAST-LIO, SuperOdom, MIMOSA)
+- **GNSS-contested and GNSS-denied** simulation, with the LIVO odometry fused into PX4, ArduPilot, and Betaflight
 - 3D worlds for perception-based simulation
 - **Steppable** [Gymnasium environment](https://gymnasium.farama.org/index.html) and **faster-than-real-time**, **multi-instance** simulation
 - Gazebo's wind effects and [waves](https://github.com/srmainwaring/asv_wave_sim) plugins
@@ -136,6 +137,9 @@ ros2 run mission mission --conops crematoria.yaml --ros-args -r __ns:=/Drone$DRO
 
 # Also try `ODOM=kissicp|openvins|fastlio|superodom`
 # And `WORLD=livo_bench ./sim_run.sh` with `ros2 run mission mission --conops livo_bench.yaml`
+
+# Add `GNSS=none` to fly on the odometry alone
+# Add `GNSS=contested` to fly on odometry fused with noisy GPS
 ```
 
 ![worlds](https://github.com/user-attachments/assets/97c736df-eba4-456d-9b44-42e19ba20cd9)
@@ -416,7 +420,8 @@ flowchart TB
             track_split( ):::splitNode
 
             ap_link{{"uxrce_dds || MAVROS#nbsp;|| MSP"}}:::bridge
-            ap_link --> |"/imu_data"| livo_pkgs
+            ap_link <--> |"/imu_data, /odom"| livo_pkgs
+            livo_pkgs --> |"/odom"| offboard_control
             zenoh_air --> |"/tracks <br/> /state_drone_N"| track_split
             track_split --> offboard_control
             track_split --> mission
@@ -435,8 +440,8 @@ flowchart TB
     end
 
     gz sim4@--> |"gz_gst_bridge <br/> RTP/UDP [SIM_SUBNET]"| camera_split
-    camera_split sim5@--> livo_pkgs
     camera_split sim6@-->  yolo_py
+    camera_split sim5@--> livo_pkgs
     gz sim1@--> |"/livox/lidar <br/> DDS/UDP [SIM_SUBNET]"| livo_pkgs
     sitl sim7@<--> |"XRCE-DDS/UDP || MAVLink/UDP <br/> || MSP/TCP [SIM_SUBNET]"| ap_link
     sitl sim8@<--> |"MAVLink/UDP [SIM_SUBNET]"| mlrouter
@@ -472,6 +477,7 @@ aerial-autonomy-stack
 │   │       ├── drone_traffic_client                  # Subscriber of topic `/dtc_commands` enforcing high-level actions from the ground
 │   │       ├── imu_publisher                         # Multiplexer between PX4/DDS, ArduPilot/MAVROS, and Betaflight/MSP sensor topics
 │   │       ├── mission                               # Orchestrator of the actions in `autopilot_interface`
+│   │       ├── odom_adapter                          # Publisher of `/odom`, the pose from any `ODOM` backend, for the autopilots to fuse
 │   │       ├── offboard_control                      # Low-level references for the Offboard action in `autopilot_interface`
 │   │       ├── state_sharing                         # Publisher of the `/state_sharing_drone_N` topic broadcasted by Zenoh
 │   │       └── yolo_py                               # GStreamer video acquisition and publisher of YOLO bounding boxes
