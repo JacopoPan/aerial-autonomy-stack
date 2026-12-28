@@ -8,7 +8,7 @@ ArdupilotInterface::ArdupilotInterface() : Node("ardupilot_interface"),
     lat_(NAN), lon_(NAN), alt_(NAN), alt_ellipsoid_(NAN),
     x_(NAN), y_(NAN), z_(NAN),  vx_(NAN), vy_(NAN), vz_(NAN), ve_(NAN), vn_(NAN), vu_(NAN),
     ref_lat_(NAN), ref_lon_(NAN), ref_alt_(NAN),
-    true_airspeed_m_s_(NAN), heading_(NAN),
+    true_airspeed_m_s_(NAN), heading_(NAN), gnss_good_(true), ekf3_source_set_(1),
     home_lat_(NAN), home_lon_(NAN), home_alt_(NAN)
 {
     RCLCPP_INFO(this->get_logger(), "ArduPilot interfacing!");
@@ -51,6 +51,9 @@ ArdupilotInterface::ArdupilotInterface() : Node("ardupilot_interface"),
     VTOL_TAKEOFF_ALT_THRESH = this->declare_parameter<double>("vtol_takeoff_alt_thresh", 2.0); // Altitude (m) to switch to state VTOL_TAKEOFF_HEADING (Unused)
     VTOL_TAKEOFF_TRANSITION_WAIT_SEC = this->declare_parameter<double>("vtol_takeoff_transition_wait_sec", 10.0); // Time in seconds to wait in CRUISE mode before sending the VTOL takeoff loiter mission
     VTOL_TAKEOFF_LOITER_RADIUS = this->declare_parameter<double>("vtol_takeoff_loiter_radius", 200.0); // Radius (m), for a VTOL, of the post-takeoff loiter
+    // Parameters - Whether ArduPilot fuses /odom with GNSS=contested|none
+    FUSE_ODOM_IN_AP = this->declare_parameter<bool>("fuse_odom_in_ap", false); // Note: False leaves ArduPilot to its GNSS, True sends START_LLA if ArduPilot has no origin or home, and selects /odom when the GNSS is poor or missing
+    START_LLA = this->declare_parameter<std::vector<double>>("start_lla", {0.0, 0.0, 0.0}); // Latitude, longitude, altitude (AMSL) of the start point, only used if fuse_odom_in_ap is true
 
     // MAVROS Publishers
     rclcpp::QoS qos_profile_pub(10);  // Depth of 10
@@ -109,6 +112,15 @@ ArdupilotInterface::ArdupilotInterface() : Node("ardupilot_interface"),
         "/mavros/state", qos_profile_sub, //2Hz
         std::bind(&ArdupilotInterface::state_callback, this, std::placeholders::_1), subscriber_options);
 
+    if (FUSE_ODOM_IN_AP) {
+        // MAVROS subscriber to choose between the GNSS and /odom
+        mavros_global_position_raw_fix_sub_ = this->create_subscription<NavSatFix>(
+            "/mavros/global_position/raw/fix", qos_profile_sub, // 1Hz
+            std::bind(&ArdupilotInterface::global_position_raw_fix_callback, this, std::placeholders::_1), subscriber_options);
+        // MAVROS publisher, to send START_LLA as the origin
+        set_gp_origin_pub_ = this->create_publisher<GeoPointStamped>("/mavros/global_position/set_gp_origin", qos_profile_pub);
+    }
+
     // MAVROS service clients
     vehicle_info_client_ = this->create_client<VehicleInfoGet>("/mavros/vehicle_info_get");
     arming_client_ = this->create_client<CommandBool>("/mavros/cmd/arming");
@@ -152,6 +164,12 @@ ArdupilotInterface::ArdupilotInterface() : Node("ardupilot_interface"),
 }
 
 // Callbacks for subscribers (reentrant group)
+void ArdupilotInterface::global_position_raw_fix_callback(const NavSatFix::SharedPtr msg)
+{
+    // Consider 3D fix as "good" if accurate to 1.5m (GNSS=nominal reports 0.3m, GNSS=contested >1.5m)
+    std::unique_lock<std::shared_mutex> lock(node_data_mutex_); // Use unique_lock for data writes
+    gnss_good_ = (msg->status.status >= NavSatStatus::STATUS_FIX) && (msg->position_covariance[0] < 1.5 * 1.5);
+}
 void ArdupilotInterface::global_position_global_sub_callback(const NavSatFix::SharedPtr msg)
 {
     std::unique_lock<std::shared_mutex> lock(node_data_mutex_); // Use unique_lock for data writes
@@ -221,6 +239,38 @@ void ArdupilotInterface::state_callback(const State::SharedPtr msg)
     if ((aircraft_fsm_state_ == ArdupilotInterfaceState::LANDED) && (mav_state_ == 3)) {
         aircraft_fsm_state_ = ArdupilotInterfaceState::STARTED; // Reset ArduPilot interface state when in standby after landing
     }
+
+    if (FUSE_ODOM_IN_AP && msg->connected) {
+        // With GNSS=none or contested, force the ArduPilot origin and home to the position from parameter start_lla
+        if (std::hypot(lat_, lon_) < 1.0) { // No origin yet: ArduPilot's position is close to 0, 0
+            GeoPointStamped origin;
+            origin.position.latitude = START_LLA[0];
+            origin.position.longitude = START_LLA[1];
+            origin.position.altitude = START_LLA[2] + Geoid("egm96-5")(START_LLA[0], START_LLA[1]); // MAVROS takes the altitude above the ellipsoid
+            set_gp_origin_pub_->publish(origin);
+        } else if (!std::isfinite(ref_lat_)) { // No home yet: ArduCopter sets it by itself once it has an origin, ArduPlane only with a GNSS fix
+            auto home_request = std::make_shared<CommandLong::Request>();
+            home_request->command = 179; // MAV_CMD_DO_SET_HOME
+            home_request->param5 = static_cast<float>(START_LLA[0]); // Latitude
+            home_request->param6 = static_cast<float>(START_LLA[1]); // Longitude
+            home_request->param7 = static_cast<float>(START_LLA[2]); // Altitude
+            command_long_client_->async_send_request(home_request);
+        }
+        // EKF3 uses one source set at a time: select 1 (GNSS) while the GNSS is good, 2 (/odom) otherwise
+        const int source_set = gnss_good_ ? 1 : 2;
+        if (source_set != ekf3_source_set_) {
+            auto source_request = std::make_shared<CommandLong::Request>();
+            source_request->command = 42007; // MAV_CMD_SET_EKF_SOURCE_SET
+            source_request->param1 = static_cast<float>(source_set);
+            command_long_client_->async_send_request(source_request,
+                [this, source_set](rclcpp::Client<CommandLong>::SharedFuture future) {
+                    if (future.get()->success) { // Otherwise, requested again at the next state message
+                        ekf3_source_set_ = source_set;
+                        RCLCPP_WARN(this->get_logger(), "EKF3 uses source set %d (%s)", source_set, (source_set == 1) ? "GNSS" : "/odom");
+                    }
+                });
+        }
+    }
 }
 
 // Callbacks for timers (reentrant group)
@@ -255,6 +305,7 @@ void ArdupilotInterface::ardupilot_interface_printout_callback()
                 "  mav_state (3: standby, 4: active): %d\n"
                 "  armed: %s\n"
                 "  ardupilot flight mode: %s\n"
+                "  EKF3 source set (1: GNSS, 2: /odom): %d\n"
                 "Global position:\n"
                 "  lat: %.5f, lon: %.5f,\n"
                 "  alt AMSL: %.2f, alt ell: %.2f\n"
@@ -280,6 +331,7 @@ void ArdupilotInterface::ardupilot_interface_printout_callback()
                 target_system_id_.load(), mav_type_, mav_state_,
                 (armed_flag_ ? "true" : "false"),
                 ardupilot_mode_.c_str(),
+                ekf3_source_set_.load(),
                 lat_, lon_, alt_, alt_ellipsoid_,
                 x_, y_, z_,
                 vx_, vy_, vz_,
@@ -1000,6 +1052,10 @@ rclcpp_action::GoalResponse ArdupilotInterface::takeoff_handle_goal(const rclcpp
     }
     if (mav_state_ != 3) {
         RCLCPP_ERROR(this->get_logger(), "Takeoff rejected, mav_state_ is not standby");
+        return rclcpp_action::GoalResponse::REJECT;
+    }
+    if (!std::isfinite(lat_) || !std::isfinite(lon_) || (lat_ == 0.0 && lon_ == 0.0)) { // Needs a global position; until then ArduPilot sends 0, 0
+        RCLCPP_ERROR(this->get_logger(), "Takeoff rejected, no global position to save as home");
         return rclcpp_action::GoalResponse::REJECT;
     }
     if (active_srv_or_act_flag_.exchange(true)) {

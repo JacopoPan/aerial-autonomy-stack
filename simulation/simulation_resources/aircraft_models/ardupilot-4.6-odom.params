@@ -1,0 +1,10 @@
+# Loaded (last) when FUSE_ODOM_IN_AP=true:
+#  - EKF3's source set 1 stays the GNSS
+#  - ardupilot_interface.cpp selects source set 2 (/odom) when the GNSS is poor or missing
+
+VISO_TYPE        1        # Odometry from MAVLink (/odom, through MAVROS)
+EK3_SRC2_POSXY   6        # Source set 2: horizontal position from /odom
+EK3_SRC2_YAW     1        # Source set 2: heading from the compass
+EK3_ALT_M_NSE    0.5      # Height from the barometer, trusted (in set 2, no GNSS corrects it)
+EK3_GND_EFF_DZ   0        # No dead zone for the barometer in slow descents (default: 4m)
+GPS_HDOP_GOOD    900      # ArduCopter only: allow arming with few satellites

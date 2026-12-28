@@ -15,15 +15,17 @@ OUTPUT_FILE="$(dirname "$4")/populated_px4.sdf"
 cp "$4" "$OUTPUT_FILE"
 INSTANCE=0 # px4 -i is 0-based
 
-# Insert <count> models (named <model>_<instance>) right before the closing </world> tag, with poses x = 2i, y = 2i + <y_offset>
-add_models() { # <model> <count> <y_offset> <z>
-  for i in $(seq 0 $(( $2 - 1 ))); do
-    sed -i "/<\/world>/i <include><uri>model://$1</uri><name>$1_${INSTANCE}</name><pose>$(( 2 * i )) $(( 2 * i + $3 )) $4 0 0 0</pose></include>" "$OUTPUT_FILE"
+source "$(dirname "$0")/spawn_points_utils.sh"
+
+# Insert <count> models (named <model>_<instance>) right before the closing </world> tag
+add_models() { # <model> <count> <type> <z>
+  for i in $(seq 1 "$2"); do
+    sed -i "/<\/world>/i <include><uri>model://$1</uri><name>$1_${INSTANCE}</name><pose>$(spawn_xy px4 "$3" "$i") $4 0 0 0</pose></include>" "$OUTPUT_FILE"
     INSTANCE=$(( INSTANCE + 1 ))
   done
 }
 
 echo "Creating $1 quadcopter(s), $2 VTOL(s), and $3 tailsitter(s)..."
-add_models x500 "$1" 0 0.5
-add_models standard_vtol "$2" 2 0.5
-add_models quadtailsitter "$3" 4 0.25
+add_models x500 "$1" quad 0.5
+add_models standard_vtol "$2" vtol 0.5
+add_models quadtailsitter "$3" tail 0.25

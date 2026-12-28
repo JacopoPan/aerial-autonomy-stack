@@ -16,6 +16,7 @@ https://github.com/user-attachments/assets/57e5bc91-8bee-4bae-8f81-a9aacef471e7
 - **PX4, ArduPilot, and Betaflight multi-vehicle** simulation (**quadrotors, quadplane VTOLs, and tailsitters**)
 - ROS2 action-based autopilot interface (*via* XRCE-DDS, MAVROS, or MSP)
 - **YOLO** (with ONNX GPU Runtimes) and **LiDAR/visual-inertial odometry** (KISS-ICP, OpenVINS, FAST-LIO, SuperOdom, MIMOSA)
+- **GNSS-contested and GNSS-denied** simulation, with the LIVO odometry fused into PX4, ArduPilot, and Betaflight
 - 3D worlds for perception-based simulation
 - **Steppable** [Gymnasium environment](https://gymnasium.farama.org/index.html) and **faster-than-real-time**, **multi-instance** simulation
 - Gazebo's wind effects and [waves](https://github.com/srmainwaring/asv_wave_sim) plugins
@@ -81,6 +82,7 @@ NUM_QUADS=1 NUM_VTOLS=1 WORLD=swiss_town RTF=3 PLOT=true ./sim_run.sh    # Start
 #  HEADLESS/CAMERA/LIDAR/PX4_ROS2_LIB=true, false
 #  NUM_QUADS/NUM_VTOLS/NUM_TAILS=0, 1, ...
 #  ODOM=none, kissicp, openvins, fastlio, superodom, mimosa (all except "none" require BUILD_ADVANCED_ODOM=true)
+#  GNSS=nominal, contested, none
 #  WORLD=impalpable_greyness, apple_orchard, crematoria, livo_bench, shibuya_crossing, swiss_town, waterworld
 #  RTF=1, 2, ... (real-time-factor, use 0 for "as fast as possible", PX4_ROS2_LIB=true or AUTOPILOT=betaflight set RTF=1)
 #  INSTANCE=0, 1, ... (integer ID to run multiple parallel simulations)
@@ -135,6 +137,9 @@ ros2 run mission mission --conops crematoria.yaml --ros-args -r __ns:=/Drone$DRO
 
 # Also try `ODOM=kissicp|openvins|fastlio|superodom`
 # And `WORLD=livo_bench ./sim_run.sh` with `ros2 run mission mission --conops livo_bench.yaml`
+
+# Add `GNSS=none` to fly on the odometry alone
+# Add `GNSS=contested` to fly on odometry fused with noisy GPS
 ```
 
 ![worlds](https://github.com/user-attachments/assets/97c736df-eba4-456d-9b44-42e19ba20cd9)
@@ -170,7 +175,7 @@ ros2 run mission mission --conops crematoria.yaml --ros-args -r __ns:=/Drone$DRO
 > # Offboard action (Specify the flight behavior via `controller_name`, e.g., "traj-test" for PX4 or "vel-test" for ArduPilot and Betaflight)
 > cancellable_action "ros2 action send_goal /Drone${DRONE_ID}/offboard_action autopilot_interface_msgs/action/Offboard '{controller_name: traj-test, max_duration_sec: 5.0}'"
 >
-> # SetSpeed service (ephemeral, limited by the autopilot params, for quads applies from the next command, not effective on ArduPilot VTOLs, not implemented on Betaflight)
+> # SetSpeed service (ephemeral, limited by the autopilot params, for quads applies from the next command, not effective on ArduPilot VTOLs)
 > ros2 service call /Drone${DRONE_ID}/set_speed autopilot_interface_msgs/srv/SetSpeed '{speed: 3.0}'
 >
 > # Gimbal status and position control (in radians)
@@ -415,7 +420,8 @@ flowchart TB
             track_split( ):::splitNode
 
             ap_link{{"uxrce_dds || MAVROS#nbsp;|| MSP"}}:::bridge
-            ap_link --> |"/imu_data"| livo_pkgs
+            ap_link <--> |"/imu_data, /odom"| livo_pkgs
+            livo_pkgs --> |"/odom"| offboard_control
             zenoh_air --> |"/tracks <br/> /state_drone_N"| track_split
             track_split --> offboard_control
             track_split --> mission
@@ -434,8 +440,8 @@ flowchart TB
     end
 
     gz sim4@--> |"gz_gst_bridge <br/> RTP/UDP [SIM_SUBNET]"| camera_split
-    camera_split sim5@--> livo_pkgs
     camera_split sim6@-->  yolo_py
+    camera_split sim5@--> livo_pkgs
     gz sim1@--> |"/livox/lidar <br/> DDS/UDP [SIM_SUBNET]"| livo_pkgs
     sitl sim7@<--> |"XRCE-DDS/UDP || MAVLink/UDP <br/> || MSP/TCP [SIM_SUBNET]"| ap_link
     sitl sim8@<--> |"MAVLink/UDP [SIM_SUBNET]"| mlrouter
@@ -471,6 +477,7 @@ aerial-autonomy-stack
 │   │       ├── drone_traffic_client                  # Subscriber of topic `/dtc_commands` enforcing high-level actions from the ground
 │   │       ├── imu_publisher                         # Multiplexer between PX4/DDS, ArduPilot/MAVROS, and Betaflight/MSP sensor topics
 │   │       ├── mission                               # Orchestrator of the actions in `autopilot_interface`
+│   │       ├── odom_adapter                          # Publisher of `/odom`, the pose from any `ODOM` backend, for the autopilots to fuse
 │   │       ├── offboard_control                      # Low-level references for the Offboard action in `autopilot_interface`
 │   │       ├── state_sharing                         # Publisher of the `/state_sharing_drone_N` topic broadcasted by Zenoh
 │   │       └── yolo_py                               # GStreamer video acquisition and publisher of YOLO bounding boxes
@@ -613,7 +620,7 @@ docker exec -it aircraft-container-inst0_1 tmux attach
 - On Jetson, if yolo_py crashes, try run `sudo systemctl restart nvargus-daemon` on the host
 - `PX4_ROS2_LIB=true` sets RTF=1: PX4 expects each external mode's arming check reply within 50ms of simulated time (`REQUEST_TIMEOUT` in `externalChecks.hpp`), that is 50ms/RTF of wall time for the XRCE-DDS and ROS2 round trip, and flags modes that keep missing it as unresponsive
 - `AUTOPILOT=betaflight` sets RTF=1 and is not supported by `aas-gym` as Betaflight SITL is not lockstepped with Gazebo (its clock is the host's): 1) above 1x its 100 Hz tasks (altitude estimate, ALTHOLD, POS HOLD) fall behind, and 2) it keeps running while Gazebo is paused by `aas-gym`
-- Betaflight SITL's barometer and magnetometer are noise-free (derived from Gazebo's altitude and attitude), its GPS is delayed and noisy (by the changes in `betaflight-2026.6.2.patch`)
+- Betaflight SITL's barometer and magnetometer are noise-free (derived from Gazebo's altitude and attitude), its GPS is delayed and noisy (by the changes in `betaflight-2026.6.2-gnss.patch`)
 
 ## Docker Basics
 
