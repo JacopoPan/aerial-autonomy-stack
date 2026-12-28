@@ -36,11 +36,13 @@
   speedup = 1 if autopilot == 'betaflight' # Betaflight SITL keeps time with the host clock (no lockstep with Gazebo): above 1x, its 100 Hz tasks (altitude estimate, ALTHOLD, POSHOLD) fall behind
   rtf_string = "<real_time_factor>%g</real_time_factor>" % speedup
 
-  # Compute step size for gymnasium based on physics frequency in the world SDF files (ardupilot@500Hz, px4 and betaflight@250Hz)
+  # Compute reset and step sizes for gymnasium based on physics frequency in the world SDF files (ardupilot@500Hz, px4 and betaflight@250Hz)
   physics_freq_hz = { 'px4' => 250, 'ardupilot' => 500, 'betaflight' => 250 }.fetch(autopilot)
-  physics_dt = 1.0 / physics_freq_hz
-  gym_step_size = (physics_freq_hz / gym_freq_hz).to_i
-  gym_step_size = 1 if gym_step_size < 1
+  # World plugin stepping Gazebo for aas_env.py (every restart of the container rewrites it in the world SDF)
+  zmq_gz_plugin = '<plugin name="ZMQPlugin" filename="/aas/simulation_ws/install/zmq_gz_plugin/lib/libzmq_gz_plugin.so">' \
+                  "<step_size>#{[physics_freq_hz / gym_freq_hz, 1].max}</step_size>" \
+                  "<init_size>#{(physics_freq_hz * gym_init_duration).to_i}</init_size>" \
+                  "<endpoint>ipc:///tmp/aas_zmq_sockets/bridge_inst#{ENV.fetch('INSTANCE', 0)}.ipc</endpoint></plugin>"
 
   # One entry per drone, in SITL instance order, and the aircraft_models they use, to generate their SDFs with create_sdfs_using_sensor_config.rb
   drones = []
@@ -96,6 +98,9 @@ windows:
           sed -i '/<sensor/,/<\/sensor>/d'  /aas/simulation_resources/aircraft_sensors/sensor_lidar/model.sdf &&
           <% end %>
           sed -i 's|<real_time_factor>1.0</real_time_factor>|<%= rtf_string %>|' /aas/simulation_resources/simulation_worlds/<%= world %>.sdf &&
+          <% if gymnasium %>
+          sed -i -e '/ZMQPlugin/d' -e 's|</world>|<%= zmq_gz_plugin %>\n</world>|' /aas/simulation_resources/simulation_worlds/<%= world %>.sdf &&
+          <% end %>
           <% if autopilot == 'px4' %>
           /aas/simulation_resources/scripts/create_px4_drones_and_world.sh <%= num_quads %> <%= num_vtols %> <%= num_tails %> /aas/simulation_resources/simulation_worlds/<%= world %>.sdf &&
           <% elsif autopilot == 'ardupilot' %>
@@ -172,9 +177,10 @@ windows:
         add_bridge.call("/model/#{model_name}/gimbal_3d/#{axis}_cmd", 'std_msgs/msg/Float64]gz.msgs.Double', "gimbal_#{axis}_cmd")
       end unless %w[openvins mimosa].include?(odom) # Lock the gimbal when ODOM uses the camera
     end
-    if odom != 'none'
-      add_bridge.call("/model/#{model_name}/odometry", 'nav_msgs/msg/Odometry[gz.msgs.Odometry', '/odom_ground_truth')
-    end
+    # If using ODOM, also bridge /odometry to compare LIVO packages to the ground truth
+    add_bridge.call("/model/#{model_name}/odometry", 'nav_msgs/msg/Odometry[gz.msgs.Odometry', '/odom_ground_truth') if odom != 'none'
+    # If using Gymnasium, also bridge the /action topic from the zmq_gz_plugin to ROS2
+    add_bridge.call('/action', 'std_msgs/msg/Float64[gz.msgs.Double', '/action') if gymnasium
     lidar_gz_topic = "/world/#{world}/model/#{model_name}/model/simple_lidar/link/lidar/base_link/sensor/lidar3d/scan/points"
   %>
   <% if autopilot == 'px4' %>
@@ -306,10 +312,3 @@ windows:
         <% else %>
         - ros2 run ros_gz_bridge parameter_bridge /clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock
         <% end %>
-
-  <% if gymnasium %>
-  - zmq_bridge:
-      layout: even-horizontal
-      panes:
-        - ros2 run zmq_bridge_cpp zmq_bridge_node --ros-args -p init_duration:=<%= gym_init_duration %> -p step_size:=<%= gym_step_size %> -p physics_dt:=<%= physics_dt %>
-  <% end %>

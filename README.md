@@ -533,7 +533,7 @@ aerial-autonomy-stack
 │   ├── simulation_ws
 │   │   └── src
 │   │       ├── livox_sim                             # Publisher of `/livox/lidar`, the Gazebo's LiDAR sensor in Mid-360 driver's format
-│   │       └── zmq_bridge_cpp                        # ZeroMQ bridge stepping Gazebo for `aas_env.py`
+│   │       └── zmq_gz_plugin                         # Gazebo plugin stepping the simulation for `aas_env.py` over ZeroMQ
 │   │
 │   └── simulation.yml.erb                            # Simulation docker tmux entrypoint
 │
