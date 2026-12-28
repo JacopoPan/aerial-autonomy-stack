@@ -2,9 +2,8 @@ serial_tcp.c: TCP ports from 5760 + --port-offset, to run multiple SITL instance
 msp.c, msp_protocol_v2_betaflight.h: new MSP2_POSITION_ESTIMATE (the position, velocity, GPS origin, and status POS HOLD flies on), for the companion computer
 msp.c, msp_protocol_v2_betaflight.h, position_estimator.c/.h: new MSP2_SENSOR_ODOMETRY, the horizontal position from the companion computer's odometry, fused in the position estimate
 mavlink.c, mavlink_mission.c: MAVLink system ID from --sysid (was 1), to tell drones apart when running multiple SITL instances
-sitl.c: --port-offset (UDP 9001-9004) and --sysid to run multiple SITL instances; GPS noise similar to PX4 SITL's (2 cm, 2 cm/s), 10 Hz, one fix late
+sitl.c: --port-offset (UDP 9001-9004) and --sysid to run multiple SITL instances
 sitl.c: (bugfixes) ignores state sent before the virtual sensors exist; no clock stall at start; accelerometer X and attitude in Betaflight's frames (X was negated, heading 180 deg off)
-gps_virtual.c: (bugfix) tell Betaflight this is a good GPS (DOP 1.00): upstream's 0.10 is below the range valid since 2026.6
 sitl_gyro.h: (bugfix) yaw rate negated for Gazebo
 target.h: MAVLink telemetry on, for ground_system
 
@@ -84,19 +83,6 @@ index 4d52654..9f84328 100644
  
  // Request XY fusion (normally automatic from armed state / sensors / modes).
  // May re-initialize kfEast/kfNorth when transitioning to enabled; disabling stops prediction only.
-diff --git a/src/main/io/gps_virtual.c b/src/main/io/gps_virtual.c
-index ef0fd81..173c5e0 100644
---- a/src/main/io/gps_virtual.c
-+++ b/src/main/io/gps_virtual.c
-@@ -41,7 +41,7 @@ void setVirtualGPS(double latitude, double longitude, double altiutude, double s
-     gpsVirtualData.acc.hAcc = 500; // horizontal_pos_accuracy - convert cm to mm
-     gpsVirtualData.acc.vAcc = 500; // vertical_pos_accuracy - convert cm to mm
-     gpsVirtualData.acc.sAcc = 400; // horizontal_vel_accuracy - convert cm to mm
--    gpsVirtualData.dop.pdop = 10; // hdop in 4.4 and earlier, pdop in 4.5 and above
-+    gpsVirtualData.dop.pdop = 100; // AAS: tells Betaflight that this is a good GPS (DOP 1.00); upstream's 10 (0.10) is below the valid range, so Betaflight 2026.6 trusted the GPS less
-     gpsVirtualData.llh.lon = (int32_t)(longitude * GPS_DEGREES_DIVIDER);
-     gpsVirtualData.llh.lat = (int32_t)(latitude * GPS_DEGREES_DIVIDER);
-     gpsVirtualData.llh.altCm = (int32_t)(altiutude * 100.0); // alt, cm
 diff --git a/src/main/msp/msp.c b/src/main/msp/msp.c
 index 61d49bf..3139931 100644
 --- a/src/main/msp/msp.c
@@ -197,7 +183,7 @@ index a29444b..72def62 100644
  
  #define MISSION_UPLOAD_RETRY_MS   1500
 diff --git a/src/platform/SIMULATOR/sitl.c b/src/platform/SIMULATOR/sitl.c
-index ee216ef..cb024c2 100644
+index ee216ef..dc8034d 100644
 --- a/src/platform/SIMULATOR/sitl.c
 +++ b/src/platform/SIMULATOR/sitl.c
 @@ -198,10 +198,12 @@ static void gpxTrackClose(void)
@@ -237,25 +223,8 @@ index ee216ef..cb024c2 100644
          } else if (strcmp(argv[i], "--gpx") == 0) {
              gpxEnabled = true;
          } else {
-@@ -272,8 +280,26 @@ static void sendMotorUpdate(void)
-     udpSend(&pwmLink, &pwmPkt, sizeof(servo_packet));
- }
+@@ -274,6 +282,9 @@ static void sendMotorUpdate(void)
  
-+// AAS: small errors for the virtual GPS, similar to PX4 SITL's (0 for a perfect one): 10 Hz fixes, each published one period after
-+// its measurement, with a slowly wandering position error (first-order Gauss-Markov) and white noise
-+#define SITL_GPS_PERIOD_S       0.1     // gps_update_rate_hz = 10, also the fix delay
-+#define SITL_GPS_WANDER_M       0.02    // Standard deviation of the slow position error, per ENU axis
-+#define SITL_GPS_WANDER_TAU_S   60.0    // Correlation time of the slow position error
-+#define SITL_GPS_NOISE_M        0.02    // White position noise, per ENU axis
-+#define SITL_GPS_VEL_NOISE_MS   0.02    // White velocity noise, per ENU axis
-+
-+static double sitlGpsNoise(double sigma) // Normal sample (Box-Muller), the same sequence in every run
-+{
-+    const double u1 = (rand() + 1.0) / (RAND_MAX + 2.0);
-+    const double u2 = rand() / (RAND_MAX + 1.0);
-+    return sigma * sqrt(-2.0 * log(u1)) * cos(2.0 * M_PI * u2);
-+}
-+
  static void updateState(const fdm_packet* pkt)
  {
 +    if (!virtualGyroDev || !virtualAccDev) {
@@ -264,7 +233,7 @@ index ee216ef..cb024c2 100644
      static double last_timestamp = 0; // in seconds
      static uint64_t last_realtime = 0; // in uS
      static struct timespec last_ts; // last packet
-@@ -285,6 +311,7 @@ static void updateState(const fdm_packet* pkt)
+@@ -285,6 +296,7 @@ static void updateState(const fdm_packet* pkt)
      if (realtime_now > last_realtime + 500*1e3) { // 500ms timeout
          last_timestamp = pkt->timestamp;
          last_realtime = realtime_now;
@@ -272,7 +241,7 @@ index ee216ef..cb024c2 100644
          sendMotorUpdate();
          return;
      }
-@@ -295,7 +322,7 @@ static void updateState(const fdm_packet* pkt)
+@@ -295,7 +307,7 @@ static void updateState(const fdm_packet* pkt)
      }
  
      int16_t x,y,z;
@@ -281,7 +250,7 @@ index ee216ef..cb024c2 100644
      y = constrain(-pkt->imu_linear_acceleration_xyz[1] * ACC_SCALE, -32767, 32767);
      z = constrain(-pkt->imu_linear_acceleration_xyz[2] * ACC_SCALE, -32767, 32767);
      virtualAccSet(virtualAccDev, x, y, z);
-@@ -328,7 +355,7 @@ static void updateState(const fdm_packet* pkt)
+@@ -328,7 +340,7 @@ static void updateState(const fdm_packet* pkt)
      // The Gazebo BetaflightPlugin sends the quaternion conjugated by Rx(π)
      // (q_plugin = Rx(π) * M * Rx(π), with M the FLU-body to ENU-world
      // attitude). Undo the conjugation (negate qy/qz), then rotate the world
@@ -290,7 +259,7 @@ index ee216ef..cb024c2 100644
      // FLU body equals Betaflight's internal NWU body, so the result is the
      // proper body-to-world rotation - the Euler display and every rMat
      // vector consumer (position estimator, mag fusion) agree at any heading.
-@@ -337,10 +364,10 @@ static void updateState(const fdm_packet* pkt)
+@@ -337,10 +349,10 @@ static void updateState(const fdm_packet* pkt)
      const float pktQy = -pkt->imu_orientation_quat[2];
      const float pktQz = -pkt->imu_orientation_quat[3];
      static const float k = 0.70710678f; // cos(π/4) = sin(π/4) = √2/2
@@ -305,59 +274,6 @@ index ee216ef..cb024c2 100644
  #else
      // Legacy bridges send the body-to-world quaternion directly
      const float attQw = pkt->imu_orientation_quat[0];
-@@ -436,21 +463,43 @@ static void updateState(const fdm_packet* pkt)
-     const double correctedLon = longitude;
- #endif
- 
--    const double speed = sqrt(sq(pkt->velocity_xyz[0]) + sq(pkt->velocity_xyz[1]));
--    const double speed3D = sqrt(sq(pkt->velocity_xyz[0]) + sq(pkt->velocity_xyz[1]) + sq(pkt->velocity_xyz[2]));
-+    // AAS: add the SITL_GPS_* errors to fixes published one period after their measurement
-+    static double measured[6], fix[6]; // Latitude, longitude (deg), altitude (m), ENU velocity (m/s)
-+    static double nextFixS = 0.0, wander[3]; // Time of the next fix, slow position error (ENU, m)
-+    bool newFix = false;
-+    // Out-of-range lat/lon is a test-harness sentinel for GPS loss: skip the
-+    // update so the virtual GPS goes stale. Kept as a range check because
-+    // -ffast-math folds isnan() to false. Real bridges send valid coordinates.
-+    if (pkt->timestamp >= nextFixS && fabs(latitude) <= 90.0 && fabs(longitude) <= 180.0) {
-+        const double current[6] = {correctedLat, correctedLon, altitude, pkt->velocity_xyz[0], pkt->velocity_xyz[1], pkt->velocity_xyz[2]};
-+        const bool delayed = pkt->timestamp < nextFixS + SITL_GPS_PERIOD_S; // Not at the first fix, or after a GPS loss
-+        memcpy(fix, delayed ? measured : current, sizeof(fix));
-+        memcpy(measured, current, sizeof(measured));
-+        nextFixS = pkt->timestamp + SITL_GPS_PERIOD_S;
-+        const double decay = exp(-SITL_GPS_PERIOD_S / SITL_GPS_WANDER_TAU_S);
-+        double error[3];
-+        for (int i = 0; i < 3; i++) {
-+            wander[i] = decay * wander[i] + sitlGpsNoise(SITL_GPS_WANDER_M * sqrt(1.0 - decay * decay));
-+            error[i] = wander[i] + sitlGpsNoise(SITL_GPS_NOISE_M);
-+            fix[3 + i] += sitlGpsNoise(SITL_GPS_VEL_NOISE_MS);
-+        }
-+        fix[0] += error[1] / 111319.5; // North, in degrees of latitude
-+        fix[1] += error[0] / (111319.5 * cos(fix[0] * M_PI / 180.0)); // East
-+        fix[2] += error[2];
-+        newFix = true;
-+    }
-+    const double *vel = &fix[3];
-+    const double speed = sqrt(sq(vel[0]) + sq(vel[1]));
-+    const double speed3D = sqrt(sq(vel[0]) + sq(vel[1]) + sq(vel[2]));
-     // Plugin provides ENU velocity when spherical coords configured: [0]=East, [1]=North.
-     // Course = atan2(East, North) gives standard aviation bearing from North, clockwise.
--    double course = atan2(pkt->velocity_xyz[0], pkt->velocity_xyz[1]) * RAD2DEG;
-+    double course = atan2(vel[0], vel[1]) * RAD2DEG;
-     if (course < 0.0) {
-         course += 360.0;
-     }
-     // velocity_xyz is ENU: NED velN = [1], velE = [0], velD = -[2]
--    // Out-of-range lat/lon is a test-harness sentinel for GPS loss: skip the
--    // update so the virtual GPS goes stale. Kept as a range check because
--    // -ffast-math folds isnan() to false. Real bridges send valid coordinates.
--    if (fabs(latitude) <= 90.0 && fabs(longitude) <= 180.0) {
--        setVirtualGPS(correctedLat, correctedLon, altitude, speed, speed3D, course,
--                      pkt->velocity_xyz[1], pkt->velocity_xyz[0], -pkt->velocity_xyz[2]);
-+    if (newFix) {
-+        setVirtualGPS(fix[0], fix[1], fix[2], speed, speed3D, course, vel[1], vel[0], -vel[2]);
-     }
- 
-     if (gpxEnabled) {
 diff --git a/src/platform/SIMULATOR/sitl_gyro.h b/src/platform/SIMULATOR/sitl_gyro.h
 index 4232e57..8409631 100644
 --- a/src/platform/SIMULATOR/sitl_gyro.h

@@ -132,10 +132,10 @@ RUN pip3 install --no-cache-dir --retries 5 pyzmq
 FROM ros2-gcs-gz-px4-ardupilot-gst-waves-zmq-image AS ros2-gcs-gz-px4-ardupilot-gst-waves-zmq-betaflight-image
 
 # Betaflight SITL and its Gazebo plugin
-# Patched for multiple drones (UDP/TCP port offsets, MAVLink system IDs, per-drone IMU), sensor frame conventions, simulated GPS noise, MAVLink telemetry, MSP2_POSITION_ESTIMATE, and MSP2_SENSOR_ODOMETRY
+# Patched for multiple drones (UDP/TCP port offsets, MAVLink system IDs, per-drone IMU), sensor frame conventions, MAVLink telemetry, MSP2_POSITION_ESTIMATE, and MSP2_SENSOR_ODOMETRY
 COPY /_github_clones/betaflight /aas/github_apps/betaflight
 COPY simulation/simulation_resources/patches/betaflight-2026.6.2.patch /aas/github_apps/betaflight-2026.6.2.patch
-# Apply a custom patch to simulate the GNSS-denied/degraded model in simulation_resources/patches/gnss_contested.h
+# Apply a custom patch to simulate GPS noise and the GNSS-denied/degraded model in simulation_resources/patches/gnss_contested.h
 COPY simulation/simulation_resources/patches/gnss_contested.h /aas/github_apps/betaflight/src/platform/SIMULATOR/gnss_contested.h
 COPY simulation/simulation_resources/patches/betaflight-2026.6.2-gnss.patch /aas/github_apps/betaflight-2026.6.2-gnss.patch
 WORKDIR /aas/github_apps/betaflight
