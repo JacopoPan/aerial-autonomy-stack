@@ -138,55 +138,55 @@ print(f'{mean:.2f} {std:.2f}')
     done
 } | grep --line-buffered -E "Running:|Avg Speedup:|Elapsed Time:|CRITICAL"
 
-# Performance results from 2026-08-26 on commit f660f05a53a013513fe32e45b52cc379ece70e80
+# Performance results from 2026-08-26 on commit 6a98972028f1535c5246dde4ab2529421b7d407e
 # System: Lenovo ThinkPad P16 Gen 2 on Ubuntu 24.04 with 64GB RAM, Intel Core i9-13980HX x 32, NVIDIA RTX 3500 Ada Generation Laptop GPU
-# Kernel: Linux 7.0.0-30-generic; NVIDIA Driver: 610.43.02; CUDA Version: 13.3
+# Kernel: Linux 7.0.0-56-generic; NVIDIA Driver: 620.73.04; CUDA Version: 13.5
 #
 # Running: speedup | px4 | 1 quads | both sensors
-# Avg Speedup:        7.49x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 49s
+# Avg Speedup:        7.84x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 45s
 # Running: speedup | px4 | 1 quads | no camera
-# Avg Speedup:        7.90x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 105s
+# Avg Speedup:        7.87x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 100s
 # Running: speedup | px4 | 1 quads | no lidar
-# Avg Speedup:        7.72x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 159s
+# Avg Speedup:        7.78x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 153s
 # Running: speedup | px4 | 1 quads | neither sensor
-# Avg Speedup:        8.21x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 210s
+# Avg Speedup:        7.94x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 204s
 # Running: speedup | ardupilot | 1 quads | both sensors
-# Avg Speedup:        5.43x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 284s
+# Avg Speedup:        5.36x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 277s
 # Running: speedup | ardupilot | 1 quads | no camera
-# Avg Speedup:        6.00x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 353s
+# Avg Speedup:        5.74x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 348s
 # Running: speedup | ardupilot | 1 quads | no lidar
-# Avg Speedup:        5.34x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 427s
+# Avg Speedup:        5.43x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 420s
 # Running: speedup | ardupilot | 1 quads | neither sensor
-# Avg Speedup:        6.50x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 490s
+# Avg Speedup:        6.05x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 485s
 # Running: vectorenv-speedup | px4 | 1 quads | both sensors
-# Avg Speedup:        14.90x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 549s
+# Avg Speedup:        18.00x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 539s
 # Running: vectorenv-speedup | px4 | 1 quads | no camera
-# Avg Speedup:        17.60x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 604s
+# Avg Speedup:        20.08x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 590s
 # Running: vectorenv-speedup | px4 | 1 quads | no lidar
-# Avg Speedup:        15.98x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 661s
+# Avg Speedup:        18.63x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 643s
 # Running: vectorenv-speedup | px4 | 1 quads | neither sensor
-# Avg Speedup:        20.87x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 706s
+# Avg Speedup:        23.35x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 686s
 # Running: vectorenv-speedup | ardupilot | 1 quads | both sensors
-# Avg Speedup:        10.99x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 792s
+# Avg Speedup:        9.47x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 778s
 # Running: vectorenv-speedup | ardupilot | 1 quads | no camera
-# Avg Speedup:        13.24x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 866s
+# Avg Speedup:        11.11x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 861s
 # Running: vectorenv-speedup | ardupilot | 1 quads | no lidar
-# Avg Speedup:        11.80x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 946s
+# Avg Speedup:        10.25x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 948s
 # Running: vectorenv-speedup | ardupilot | 1 quads | neither sensor
-# Avg Speedup:        11.68x ± 0.00x wall-clock (Avg of 1 runs)
-# Elapsed Time: 1023s
+# Avg Speedup:        12.79x ± 0.00x wall-clock (Avg of 1 runs)
+# Elapsed Time: 1020s
