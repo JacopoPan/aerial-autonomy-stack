@@ -214,6 +214,8 @@ class AASEnv(gym.Env):
             self.simulation_container,
             ipv4_address=f"{self.SIM_SUBNET}.90.{self.SIM_ID}"
         )
+        # Leave Docker's default network, shared by all instances
+        self.client.networks.get("bridge").disconnect(self.simulation_container)
         # print(f"Connecting {self.SIM_CONT_NAME} to {self.AIR_NET_NAME}...")
         # self.networks[self.AIR_NET_NAME].connect(
         #     self.simulation_container,
@@ -271,6 +273,8 @@ class AASEnv(gym.Env):
                 air_cont,
                 ipv4_address=f"{self.SIM_SUBNET}.90.{drone_id}"
             )
+            # Leave Docker's default network, shared by all instances
+            self.client.networks.get("bridge").disconnect(air_cont)
             # print(f"Connecting {air_cont_name} to {self.AIR_NET_NAME}...")
             # self.networks[self.AIR_NET_NAME].connect(
             #     air_cont,
@@ -283,7 +287,7 @@ class AASEnv(gym.Env):
         # ZeroMQ setup
         self.zmq_context = zmq.Context()
         self.socket = self.zmq_context.socket(zmq.REQ)
-        self.ZMQ_TRANSPORT = "ipc" # "tcp" or "ipc", also uncomment the corresponding block in zeromq_bridge.cpp
+        self.ZMQ_TRANSPORT = "ipc" # "tcp" or "ipc", also change the <endpoint> of ZMQPlugin in simulation.yml.erb (tcp://*:5555)
         if self.ZMQ_TRANSPORT == "tcp":
             self.ZMQ_PORT = 5555
             self.ZMQ_IP = f"{self.SIM_SUBNET}.90.{self.SIM_ID}"
@@ -339,15 +343,13 @@ class AASEnv(gym.Env):
                     reply_bytes = self.socket.recv() # Wait for the REP (synchronous block) this call will block until a reply is received or it times out
                     unpacked = struct.unpack('iI', reply_bytes) # Deserialize: i = int32 (sec), I = uint32 (nanosec)
                     self.sim_sec, self.sim_nanosec = unpacked
-                    if self.sim_sec == 0 and self.sim_nanosec == 0:
-                        raise ValueError("Received zero-time payload (C++ bridge timeout).")
                     self.start_sim_sec = float(self.sim_sec) + (float(self.sim_nanosec) * 1e-9)
                     break # Success
                 except zmq.error.Again:
                     print(f"ZMQ Error: Reply from container timed out. Attempt {attempt + 1} of 3.")
                     if attempt == 2:
                         raise RuntimeError("Simulation reset failed: ZMQ timeout.") from None
-                except (ValueError, struct.error):
+                except struct.error:
                     print(f"ZMQ Error: Reply format error. Received garbage state. Attempt {attempt + 1} of 3.")
                     if attempt == 2:
                         raise RuntimeError("Simulation reset failed: Invalid data format.") from None
@@ -375,14 +377,12 @@ class AASEnv(gym.Env):
                 reply_bytes = self.socket.recv() # Wait for the REP (synchronous block) this call will block until a reply is received or it times out
                 unpacked = struct.unpack('iI', reply_bytes) # Deserialize: i = int32 (sec), I = uint32 (nanosec)
                 self.sim_sec, self.sim_nanosec = unpacked
-                if self.sim_sec == 0 and self.sim_nanosec == 0:
-                    raise ValueError("Received zero-time payload (C++ bridge timeout).")
                 break # Success
             except zmq.error.Again:
                 print(f"ZMQ Error: Reply from container timed out. Attempt {attempt + 1} of 3.")
                 if attempt == 2:
                     raise RuntimeError("Simulation step failed: ZMQ timeout.") from None
-            except (ValueError, struct.error):
+            except struct.error:
                 print(f"ZMQ Error: Reply format error. Received garbage state. Attempt {attempt + 1} of 3.")
                 if attempt == 2:
                     raise RuntimeError("Simulation step failed: Invalid data format.") from None
