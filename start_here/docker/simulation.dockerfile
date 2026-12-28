@@ -211,7 +211,7 @@ RUN bash -c "source /opt/ros/jazzy/setup.bash && colcon build --symlink-install 
 # Install the ROS 2 workspace dependencies
 COPY --from=simulation-manifests /src /aas/simulation_ws/src
 WORKDIR /aas/simulation_ws
-RUN rosdep update
+RUN for i in 1 2 3; do rosdep update --rosdistro jazzy && exit 0; sleep 15; done; exit 1
 RUN apt update && rosdep install --from-paths src/ --ignore-src --rosdistro jazzy -y --skip-keys "livox_ros_driver2" && apt clean && rm -rf /var/lib/apt/lists/*
 
 # Build the ROS 2 workspace

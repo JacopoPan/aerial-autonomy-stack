@@ -86,7 +86,7 @@ FROM ros2-gcs-gst-mavlink-image AS ground-dev-image
 # Install the ROS 2 workspace dependencies
 COPY --from=ground-manifests /src /aas/ground_ws/src
 WORKDIR /aas/ground_ws
-RUN rosdep update
+RUN for i in 1 2 3; do rosdep update --rosdistro jazzy && exit 0; sleep 15; done; exit 1
 RUN apt update && rosdep install --from-paths src/ --ignore-src --rosdistro jazzy -y && apt clean && rm -rf /var/lib/apt/lists/*
 
 # Build the ROS 2 workspace

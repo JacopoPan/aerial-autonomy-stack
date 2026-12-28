@@ -46,7 +46,7 @@ RUN apt update \
     && update-locale LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 \
     && apt install -y --no-install-recommends \
         software-properties-common curl \
-    && curl -sSL https://raw.githubusercontent.com/ros/rosdistro/master/ros.key -o /usr/share/keyrings/ros-archive-keyring.gpg \
+    && curl -fsSL --retry 5 https://raw.githubusercontent.com/ros/rosdistro/master/ros.key -o /usr/share/keyrings/ros-archive-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/ros-archive-keyring.gpg] http://packages.ros.org/ros2/ubuntu \
         $(. /etc/os-release && echo $UBUNTU_CODENAME) main" | tee /etc/apt/sources.list.d/ros2.list > /dev/null \
     && apt update \
@@ -56,8 +56,8 @@ RUN apt update \
         ros-jazzy-vision-msgs \
     && apt clean \
     && rm -rf /var/lib/apt/lists/* \
-    && echo "source /opt/ros/jazzy/setup.bash" >> /root/.bashrc \
-    && rosdep init
+    && echo "source /opt/ros/jazzy/setup.bash" >> /root/.bashrc
+RUN for i in 1 2 3; do rosdep init && exit 0; sleep 15; done; exit 1
 
 # Install Zenoh ROS2 bridge
 RUN curl -L https://download.eclipse.org/zenoh/debian-repo/zenoh-public-key | gpg --dearmor --yes --output /etc/apt/keyrings/zenoh-public-key.gpg \
@@ -75,7 +75,7 @@ FROM ros2-image AS ros2-px4msgs-image
 # Build PX4 messages
 COPY /_github_clones/px4_msgs /aas/github_ws/src/px4_msgs
 WORKDIR /aas/github_ws
-RUN rosdep update
+RUN for i in 1 2 3; do rosdep update --rosdistro jazzy && exit 0; sleep 15; done; exit 1
 RUN rosdep install --from-paths src --ignore-src --rosdistro jazzy -y && apt clean && rm -rf /var/lib/apt/lists/*
 # Explicitly use bash, not sh, to source and build the workspace
 RUN bash -c "source /opt/ros/jazzy/setup.bash && colcon build --symlink-install"
@@ -145,7 +145,7 @@ RUN python3 -m venv /yolo-env \
     && /yolo-env/bin/pip3 install --no-cache-dir --upgrade pip && \
     /yolo-env/bin/pip3 install --no-cache-dir --retries 5 \
     --extra-index-url https://download.pytorch.org/whl/cpu \
-    ultralytics onnx
+    ultralytics onnx packaging
 # Check YOLO with $ /yolo-env/bin/python3 -c "import ultralytics; print(ultralytics.__version__)"
 # NOTE: the venv avoids shadowing the system Python's OpenCV (with GStreamer support) with a newer one without GStreamer support
 # Check with $ python3 -c "import cv2; print(cv2.getBuildInformation())"
@@ -434,7 +434,7 @@ FROM ros2-px4msgs-dds-mavros-yolo-ort-odom-analysis-models-image AS aircraft-dev
 # Install the ROS 2 workspace dependencies (NOTE: also includes ground_system_msgs from the ground_ws)
 COPY --from=aircraft-manifests /src /aas/aircraft_ws/src
 WORKDIR /aas/aircraft_ws
-RUN rosdep update
+RUN for i in 1 2 3; do rosdep update --rosdistro jazzy && exit 0; sleep 15; done; exit 1
 RUN apt update && apt install -y python3-simpleeval && rosdep install --from-paths src/ --ignore-src --rosdistro jazzy -y --skip-keys "px4_msgs px4_ros2_cpp" && apt clean && rm -rf /var/lib/apt/lists/*
 
 # Build the ROS 2 workspace (NOTE: also includes ground_system_msgs from the ground_ws)
