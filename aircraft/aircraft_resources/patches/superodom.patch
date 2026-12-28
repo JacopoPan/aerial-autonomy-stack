@@ -2,10 +2,12 @@ Reason for this patch: SuperOdom expects the Livox's built-in IMU, which starts 
 Changes (featureExtraction.cpp):
 - the parentheses of FAST-LIO's same check (fixed there in 2023), so that min_range drops all closer points (e.g., propellers, Livox's (0, 0, 0) no-return points).
 - ignore the scans received before the first IMU message. Upstream maps them without leveling them, and the first one fixes the map frame to the LiDAR's pose:
-  with a tilted LiDAR (as in AAS), the map and the odometry are tilted. The scans are dropped, not buffered: SuperOdom processes one buffered scan per new scan, so buffering them would delay all later scans.
+  with a tilted LiDAR (as in AAS), the map and the odometry are tilted.
+- process each scan as soon as the IMU covers it. Upstream processes one buffered scan per new scan, so the scans buffered during the IMU initialization (1s) delay all later ones:
+  the odometry ends up being 0.5s old or more, too late for the autopilots' estimators.
 
 diff --git a/super_odometry/src/FeatureExtraction/featureExtraction.cpp b/super_odometry/src/FeatureExtraction/featureExtraction.cpp
-index a6dd44d..5c2d9bf 100755
+index a6dd44d..0d3fc2d 100755
 --- a/super_odometry/src/FeatureExtraction/featureExtraction.cpp
 +++ b/super_odometry/src/FeatureExtraction/featureExtraction.cpp
 @@ -515,9 +515,9 @@ namespace super_odometry {
@@ -20,7 +22,21 @@ index a6dd44d..5c2d9bf 100755
                  && (pc_in->points[i].x * pc_in->points[i].x + pc_in->points[i].y * pc_in->points[i].y + pc_in->points[i].z * pc_in->points[i].z > (block_range * block_range)))
              {
                  pc_out_surf->push_back(point);
-@@ -782,6 +782,7 @@ namespace super_odometry {
+@@ -632,6 +632,13 @@ namespace super_odometry {
+         updateImuOrientation(imudata);
+         
+         imuBuf.addMeas(imudata, measurement.timestamp);
++        double scan_time; // AAS: process each scan as soon as the IMU covers it
++        pcl::PointCloud<point_os::PointcloudXYZITR>::Ptr scan;
++        if (IMU_INIT && lidarBuf.getFirstTime(scan_time) && lidarBuf.getFirstMeas(scan) && measurement.timestamp > scan_time + scan->back().time)
++        {
++            undistortionAndFeatureExtraction();
++            lidarBuf.clean(scan_time);
++        }
+         
+         // only do it at the beginning
+         imuInitialization(measurement.timestamp);
+@@ -782,6 +789,7 @@ namespace super_odometry {
              return; 
  
          m_buf.lock();
@@ -28,3 +44,18 @@ index a6dd44d..5c2d9bf 100755
          
          pcl::PointCloud<point_os::PointcloudXYZITR>::Ptr pointCloud(
              new pcl::PointCloud<point_os::PointcloudXYZITR>());
+@@ -814,14 +822,6 @@ namespace super_odometry {
+ 
+         manageLidarBuffer(pointCloud, msg->header.stamp.sec + msg->header.stamp.nanosec*1e-9);
+ 
+-        if(IMU_INIT==true or imuBuf.empty())
+-        {   
+-            undistortionAndFeatureExtraction();
+-            double lidar_first_time;
+-            lidarBuf.getFirstTime(lidar_first_time);
+-            lidarBuf.clean(lidar_first_time);
+-        }
+-
+         m_buf.unlock();
+     }
+ 

@@ -19,6 +19,9 @@
 #include "rclcpp_action/rclcpp_action.hpp"
 
 #include <GeographicLib/Geodesic.hpp>
+#include <GeographicLib/Geoid.hpp>
+
+#include <geographic_msgs/msg/geo_point_stamped.hpp>
 
 #include <mavros_msgs/msg/global_position_target.hpp>
 #include <mavros_msgs/msg/home_position.hpp>
@@ -117,6 +120,9 @@ private:
     double MC_ORBIT_SPEED_MS;
     // Parameters - Takeoff
     double MC_TAKEOFF_COMPLETED_RATIO, VTOL_TAKEOFF_ALT_THRESH, VTOL_TAKEOFF_TRANSITION_WAIT_SEC, VTOL_TAKEOFF_LOITER_RADIUS;
+    // Parameters - Whether ArduPilot fuses /odom with GNSS=contested|none
+    bool FUSE_ODOM_IN_AP;
+    std::vector<double> START_LLA;
 
     std::shared_mutex node_data_mutex_;
     const GeographicLib::Geodesic& geod = GeographicLib::Geodesic::WGS84();
@@ -144,6 +150,7 @@ private:
     rclcpp::TimerBase::SharedPtr offboard_flag_timer_;
 
     // MAVROS subscribers
+    rclcpp::Subscription<NavSatFix>::SharedPtr mavros_global_position_raw_fix_sub_;
     rclcpp::Subscription<NavSatFix>::SharedPtr mavros_global_position_global_sub_;
     rclcpp::Subscription<Odometry>::SharedPtr mavros_local_position_odom_sub_;
     rclcpp::Subscription<Odometry>::SharedPtr mavros_global_position_local_sub_;
@@ -177,9 +184,12 @@ private:
     std::array<double, 3> velocity_;
     std::array<double, 3> angular_velocity_;
     double true_airspeed_m_s_, heading_;
+    bool gnss_good_; // Only updated if FUSE_ODOM_IN_AP is true
+    std::atomic<int> ekf3_source_set_; // The one used by EKF3: 1 (GNSS) or 2 (/odom)
 
     // MAVROS publishers
     rclcpp::Publisher<GlobalPositionTarget>::SharedPtr setpoint_pos_pub_;
+    rclcpp::Publisher<GeoPointStamped>::SharedPtr set_gp_origin_pub_;
 
     // Offboard flag publisher
     rclcpp::Publisher<autopilot_interface_msgs::msg::OffboardFlag>::SharedPtr offboard_flag_pub_;
@@ -199,6 +209,7 @@ private:
     void offboard_flag_callback();
 
     // Callbacks for MAVROS subscribers
+    void global_position_raw_fix_callback(const NavSatFix::SharedPtr msg);
     void global_position_global_sub_callback(const NavSatFix::SharedPtr msg);
     void local_position_odom_callback(const Odometry::SharedPtr msg);
     void global_position_local_callback(const Odometry::SharedPtr msg);

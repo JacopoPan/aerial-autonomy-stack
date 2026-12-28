@@ -5,7 +5,7 @@ Betaflight FCU interface:
 - tcp://host:port for the SITL (UARTn listens on 5760 + n + port offset)
 - serial port on hardware (e.g., /dev/ttyACM0)
 Unlike the PX4 and ArduPilot interfaces that rely on an external ROS2 middleware (uXRCE-DDS and MAVROS), this node directly handles MSP
-Requires Betaflight built with betaflight-2026.6.2.patch (for MSP2_POSITION_ESTIMATE): the SITL in simulation-image, or hardware (SETUP_AVIONICS.md)
+Requires Betaflight built with betaflight-2026.6.2.patch (for MSP2_POSITION_ESTIMATE and MSP2_SENSOR_ODOMETRY): the SITL in simulation-image, or hardware (SETUP_AVIONICS.md)
 
 RC channels sent at 50 Hz with MSP_SET_RAW_RC, which Betaflight applies to CH1-6 while the radio's MSP OVERRIDE switch is on (see betaflight-2026.6.cli):
     CH1-4 roll, pitch, throttle, yaw sticks; CH5 ARM; CH6 flight mode; CH7-8 unused
@@ -14,9 +14,10 @@ In ALTHOLD + POS HOLD, once armed with the throttle raised, the sticks are veloc
     roll, pitch = horizontal velocity (full stick = ap_max_velocity), throttle = climb rate (around ap_hover_throttle), yaw = yaw rate
     While POS HOLD is not in control (e.g., no GPS or no valid heading), Betaflight flies roll and pitch as ANGLE tilts: this node centers them
 
-Actions and services (no orbit or speed), positions are from the arming point, altitudes above it:
-    takeoff_action: arm, climb to takeoff_altitude (rejected without a GPS fix, Betaflight's estimate, or a valid heading)
+Actions and services (no orbit), positions are from the arming point, altitudes above it:
+    takeoff_action: arm, climb to takeoff_altitude (rejected without a GPS fix or /odom, Betaflight's estimate, or a valid heading)
     set_reposition: fly to east, north, altitude, with yaw alignment (the service returns once the target is accepted)
+    set_speed: limit the horizontal speed, up to ap_max_velocity (the default)
     land_action: fly back over the arming point at landing_altitude (with yaw alignment), descend, disarm on touchdown
     offboard_action: fly the sticks and flight mode from rc_override for max_duration_sec, then hover
 
@@ -33,6 +34,7 @@ Offboard: while offboard_action runs, /offboard_flag names the controller that b
 
 MSP budget: Betaflight answers one MSP request per port per serial task run, serial_update_rate_hz times per second
     (default 100Hz, set to 500Hz in betaflight-2026.6.cli), this node sends 150/s (50 each of MSP_SET_RAW_RC, MSP_MULTIPLE_MSP, MSP2_POSITION_ESTIMATE)
+    With fuse_odom_in_ap, also 30/s of MSP2_SENSOR_ODOMETRY
 
 Topics published at 50 Hz, from one MSP_MULTIPLE_MSP request (four replies) and one MSP2_POSITION_ESTIMATE request every timer tick:
     attitude (geometry_msgs/Vector3Stamped): roll, pitch in rad (FLU: right wing down, nose down positive), heading in rad (clockwise from north)
@@ -50,7 +52,8 @@ BetaflightInterface::BetaflightInterface() : Node("betaflight_interface"),
     estimate_read_(false), xy_valid_(false), heading_valid_(false), in_control_(false), arming_disable_flags_(0), hover_pwm_(0),
     position_({0.0, 0.0, 0.0}), velocity_({0.0, 0.0, 0.0}), heading_(0.0),
     state_(State::INIT), state_since_(0, 0, RCL_ROS_TIME), descended_(false), quiet_since_(0, 0, RCL_ROS_TIME), home_set_(false), home_altitude_(0.0),
-    target_({0.0, 0.0, 0.0}), target_heading_(0.0), takeoff_altitude_(0.0), offboard_duration_(0.0), rc_override_time_(0, 0, RCL_ROS_TIME)
+    target_({0.0, 0.0, 0.0}), target_heading_(0.0), speed_(FULL_STICK_SPEED_MS), takeoff_altitude_(0.0), offboard_duration_(0.0), rc_override_time_(0, 0, RCL_ROS_TIME),
+    odom_at_arming_({0.0, 0.0}), odom_time_(0, 0, RCL_ROS_TIME)
 {
     // Parameters
     const std::string device = this->declare_parameter<std::string>("device", "tcp://127.0.0.1:5762");
@@ -66,6 +69,9 @@ BetaflightInterface::BetaflightInterface() : Node("betaflight_interface"),
     ARRIVAL_SPEED = this->declare_parameter<double>("arrival_speed", 0.75); // m/s, horizontally and vertically
     ARMING_TIMEOUT = this->declare_parameter<double>("arming_timeout", 5.0); // s
     RC_OVERRIDE_TIMEOUT = this->declare_parameter<double>("rc_override_timeout", 0.5); // s, older rc_override messages are ignored
+    // Parameters - Whether Betaflight fuses /odom with GNSS=contested|none
+    FUSE_ODOM_IN_AP = this->declare_parameter<bool>("fuse_odom_in_ap", false); // Note: False leaves Betaflight to its GNSS, True also sends it /odom and uses START_LLA as the origin
+    START_LLA = this->declare_parameter<std::vector<double>>("start_lla", {0.0, 0.0, 0.0}); // Latitude, longitude, altitude (AMSL) of the start point, only used if fuse_odom_in_ap is true
 
     fd_ = open_device(device);
     RCLCPP_INFO(this->get_logger(), "MSP on %s", device.c_str());
@@ -81,6 +87,10 @@ BetaflightInterface::BetaflightInterface() : Node("betaflight_interface"),
     // Subscribers
     rc_override_sub_ = this->create_subscription<sensor_msgs::msg::Joy>("rc_override", 10,
         std::bind(&BetaflightInterface::rc_override_callback, this, std::placeholders::_1));
+    if (FUSE_ODOM_IN_AP) {
+        odom_sub_ = this->create_subscription<nav_msgs::msg::Odometry>("/odom", 10,
+            std::bind(&BetaflightInterface::odom_callback, this, std::placeholders::_1));
+    }
 
     // Actions and services
     takeoff_server_ = rclcpp_action::create_server<Takeoff>(this, "takeoff_action",
@@ -97,6 +107,13 @@ BetaflightInterface::BetaflightInterface() : Node("betaflight_interface"),
         std::bind(&BetaflightInterface::offboard_handle_accepted, this, std::placeholders::_1));
     reposition_service_ = this->create_service<SetReposition>("set_reposition",
         std::bind(&BetaflightInterface::set_reposition_callback, this, std::placeholders::_1, std::placeholders::_2));
+    speed_service_ = this->create_service<SetSpeed>("set_speed",
+        [this](const std::shared_ptr<SetSpeed::Request> request, std::shared_ptr<SetSpeed::Response> response) {
+            speed_ = std::clamp(request->speed, 0.0, FULL_STICK_SPEED_MS);
+            RCLCPP_INFO(this->get_logger(), "New requested speed is: %.2f", speed_);
+            response->success = true;
+            response->message = "set_speed accepted";
+        });
 
     // Timers
     timer_ = rclcpp::create_timer(this, this->get_clock(), 20ms, std::bind(&BetaflightInterface::step, this)); // 50 Hz on the node clock (sim time in simulation)
@@ -109,6 +126,23 @@ void BetaflightInterface::rc_override_callback(const sensor_msgs::msg::Joy::Shar
 {
     rc_override_ = *msg;
     rc_override_time_ = this->now();
+}
+
+void BetaflightInterface::odom_callback(const nav_msgs::msg::Odometry::SharedPtr msg) // Send the horizontal position of /odom to Betaflight
+{
+    const auto &position = msg->pose.pose.position;
+    if (status_received_ && !armed_) { // On the ground (before the first status, this node may have restarted in flight)
+        odom_at_arming_ = {position.x, position.y}; // Betaflight's estimate restarts from 0, 0 at each arming
+    }
+    std::vector<uint8_t> payload; // East, north of the arming point, in cm
+    for (const double distance : {position.x - odom_at_arming_[0], position.y - odom_at_arming_[1]}) {
+        const auto cm = static_cast<int32_t>(std::lround(distance * 100.0));
+        for (int shift = 0; shift < 32; shift += 8) {
+            payload.push_back(static_cast<uint8_t>(cm >> shift));
+        }
+    }
+    send_msp(MSP2_SENSOR_ODOMETRY, payload);
+    odom_time_ = this->now();
 }
 
 void BetaflightInterface::offboard_flag_callback()
@@ -130,7 +164,7 @@ void BetaflightInterface::printout_callback() // Runs every 3s between step() ca
                 "Vehicle status:\n"
                 "  armed: %s, POS HOLD in control: %s\n"
                 "  arming disable flags: %s\n"
-                "  GPS fix: %s, XY est. valid: %s\n"
+                "  GPS fix: %s, /odom: %s, XY est. valid: %s\n"
                 "  heading valid: %s\n"
                 "Local position (ENU from arming point):\n"
                 "  pos: %.2f %.2f %.2f\n"
@@ -148,7 +182,7 @@ void BetaflightInterface::printout_callback() // Runs every 3s between step() ca
                 "Current FSM State:\n"
                 "  %s\n",
                 armed_ ? "true" : "false", in_control_ ? "true" : "false", hex(arming_disable_flags_).c_str(),
-                gps_fix_ ? "true" : "false", xy_valid_ ? "true" : "false", heading_valid_ ? "true" : "false",
+                gps_fix_ ? "true" : "false", odom_valid() ? "true" : "false", xy_valid_ ? "true" : "false", heading_valid_ ? "true" : "false",
                 position_[0], position_[1], position_[2],
                 velocity_[0], velocity_[1], velocity_[2],
                 heading_ * 180.0 / M_PI,
@@ -171,6 +205,8 @@ int BetaflightInterface::open_device(const std::string &device)
         hints.ai_socktype = SOCK_STREAM;
         if (getaddrinfo(host_port.substr(0, colon).c_str(), host_port.substr(colon + 1).c_str(), &hints, &res) == 0) {
             fd = socket(res->ai_family, res->ai_socktype, 0);
+            const int no_delay = 1;
+            setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &no_delay, sizeof(no_delay)); // To prevent TCP holding back small requests
             if (connect(fd, res->ai_addr, res->ai_addrlen) != 0) {
                 close(fd);
                 fd = -1;
@@ -255,6 +291,7 @@ void BetaflightInterface::step()
     if (!hover_read_) {
         send_msp(MSP_GPS_RESCUE); // Once, for ap_hover_throttle
     }
+    request_time_ = this->now();
     send_msp(MSP_MULTIPLE_MSP, state_cmds_);
     send_msp(MSP2_POSITION_ESTIMATE); // MSP v2 commands cannot be in MSP_MULTIPLE_MSP
 }
@@ -276,7 +313,7 @@ void BetaflightInterface::handle(uint16_t cmd, const uint8_t *d, size_t size) //
         }
     } else if (cmd == MSP_RAW_IMU && size >= 12) { // Acceleration in acc_1g units per g, angular velocity in 16.384 units per deg/s (2000 deg/s range), FLU
         sensor_msgs::msg::Imu msg;
-        msg.header.stamp = this->now();
+        msg.header.stamp = request_time_; // Betaflight measured it when it got the request, sent by the previous step()
         msg.orientation_covariance[0] = -1.0; // No orientation
         msg.linear_acceleration.x = s16(0) * 9.80665 / acc_1g_;
         msg.linear_acceleration.y = s16(2) * 9.80665 / acc_1g_;
@@ -310,16 +347,17 @@ void BetaflightInterface::handle(uint16_t cmd, const uint8_t *d, size_t size) //
     } else if (cmd == MSP2_POSITION_ESTIMATE && size >= 31) { // Flags, GPS origin (lat, lon in 1e-7 deg, MSL alt in cm), ENU position in cm and velocity in cm/s
         estimate_read_ = true;
         xy_valid_ = d[0] & (1 << 0); // Bit 1, the vertical estimate, is valid with the barometer
-        const bool origin_set = d[0] & (1 << 2);
+        const bool origin_set = FUSE_ODOM_IN_AP || (d[0] & (1 << 2));
         heading_valid_ = d[0] & (1 << 3);
         in_control_ = d[0] & (1 << 4);
-        const double origin_latitude = s32(1) / 1e7;
-        const double origin_longitude = s32(5) / 1e7;
+        // With GNSS=none or contested, force the origin to the position from parameter start_lla
+        const double origin_latitude = FUSE_ODOM_IN_AP ? START_LLA[0] : s32(1) / 1e7;
+        const double origin_longitude = FUSE_ODOM_IN_AP ? START_LLA[1] : s32(5) / 1e7;
         if (!armed_) {
             home_set_ = false;
         } else if (!home_set_ && origin_set && xy_valid_) { // Once per arming: once valid, the horizontal estimate is from this arming's origin
             home_.Reset(origin_latitude, origin_longitude, 0.0);
-            home_altitude_ = s32(9) / 100.0;
+            home_altitude_ = FUSE_ODOM_IN_AP ? START_LLA[2] : s32(9) / 100.0;
             home_set_ = true;
         }
         double origin_east = 0.0, origin_north = 0.0, origin_up = 0.0; // Betaflight's origin from home: it moves if a GPS outage outside POS HOLD restarts its horizontal estimate
@@ -442,7 +480,7 @@ std::vector<uint8_t> BetaflightInterface::rc_channels() const // MSP_SET_RAW_RC 
     }
     if (state_ == State::REPOSITIONING || state_ == State::HOVER || state_ == State::LANDING) { // Also steer in HOVER: after a move, Betaflight's own hold can settle meters away
         const auto [east, north, up] = offset();
-        const double gain = std::min(POSITION_GAIN, FULL_STICK_SPEED_MS / std::max(std::hypot(east, north), 1e-6)); // Speed proportional to the distance, up to full stick
+        const double gain = std::min(POSITION_GAIN, speed_ / std::max(std::hypot(east, north), 1e-6)); // Speed proportional to the distance, up to speed_
         const double ve = gain * east, vn = gain * north; // m/s
         ch[0] = 1500.0 + 500.0 * (ve * std::cos(heading_) - vn * std::sin(heading_)) / FULL_STICK_SPEED_MS; // Roll (right)
         ch[1] = 1500.0 + 500.0 * (ve * std::sin(heading_) + vn * std::cos(heading_)) / FULL_STICK_SPEED_MS; // Pitch (forward)
@@ -498,6 +536,11 @@ bool BetaflightInterface::arrived() const // At the target and nearly stopped (B
         && std::hypot(velocity_[0], velocity_[1]) < ARRIVAL_SPEED && std::abs(velocity_[2]) < ARRIVAL_SPEED;
 }
 
+bool BetaflightInterface::odom_valid() const // Sent to Betaflight in the last second
+{
+    return FUSE_ODOM_IN_AP && (this->now() - odom_time_).seconds() < 1.0;
+}
+
 bool BetaflightInterface::rc_override_valid() const // Recent, with four finite sticks and a CH6 position
 {
     const auto &axes = rc_override_.axes;
@@ -512,8 +555,8 @@ rclcpp_action::GoalResponse BetaflightInterface::takeoff_handle_goal(const rclcp
     std::string reason;
     if (state_ != State::STARTED || takeoff_goal_ || land_goal_) {
         reason = std::string("state is ") + STATE_NAMES[static_cast<int>(state_)] + ", not STARTED";
-    } else if (!gps_fix_) {
-        reason = "no GPS fix";
+    } else if (!gps_fix_ && !odom_valid()) {
+        reason = FUSE_ODOM_IN_AP ? "no GPS fix or /odom" : "no GPS fix";
     } else if (!estimate_read_) {
         reason = "no MSP2_POSITION_ESTIMATE, Betaflight needs betaflight-2026.6.2.patch (see SETUP_AVIONICS.md)";
     } else if (!heading_valid_) {

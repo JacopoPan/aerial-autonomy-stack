@@ -50,6 +50,7 @@ ament_target_dependencies(betaflight_interface
                           rclcpp
                           rclcpp_action
                           geometry_msgs
+                          nav_msgs
                           sensor_msgs
                           autopilot_interface_msgs
                           )
