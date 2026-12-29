@@ -89,6 +89,8 @@ NUM_QUADS=1 NUM_VTOLS=1 WORLD=swiss_town RTF=3 PLOT=true ./sim_run.sh    # Start
 #  PLOT/RECORD_ROSBAG=true, false (plotting requires pymavlink, pyulog, pymap3d)
 ```
 
+### 2.A Ways to Fly
+
 There are **3 different ways** to autonomously fly the drones (plus USB gamepad for manual flight and QGroundControl/Betaflight App for operator supervision)
 
 1. From the `Ground`'s terminal, fly all drones in a **synchronized formation** with [`dtc_controller_node`](/ground/ground_ws/src/drone_traffic_controller/drone_traffic_controller/dtc_controller_node.py):
@@ -112,7 +114,8 @@ cancellable_action "ros2 action send_goal /Drone${DRONE_ID}/offboard_action \
 # Add or re-implement offboard controllers in `px4_offboard.cpp`, `ardupilot_guided.cpp`, `betaflight_rc_override.cpp`
 ```
 
-AAS also includes [`px4-ros2-interface-lib`](https://github.com/Auterion/px4-ros2-interface-lib) support, run:
+### 2.B Using [`Auterion/px4-ros2-interface-lib`](https://github.com/Auterion/px4-ros2-interface-lib) (PX4-only)
+
 ```sh
 PX4_ROS2_LIB=true ./sim_run.sh
 # Then, take-off using QGroundControl and switch to one of the "AAS <controller>" modes implemented in px4_offboard.cpp
@@ -123,6 +126,8 @@ To add and fly more custom modes, from a PX4 `QUAD` terminal run:
 ros2 run px4_custom_mode_template px4_custom_mode_template --ros-args -r __ns:=/Drone${DRONE_ID} -p use_sim_time:=true -p setpoint_type:=goto # Use setpoint_type:=trajectory, attitude, or rates to fly the same mode with a different PX4 control loop
 # Then, take-off using QGroundControl and switch to mode "AAS Template" (implemented in aircraft/aircraft_ws/src/px4_custom_mode_template/)
 ```
+
+### 2.C GNSSless and LiDAR/Visual Odometry Navigation
 
 https://github.com/user-attachments/assets/4e55089d-2a35-4ad0-905d-194cce1f67fe
 
