@@ -49,8 +49,6 @@
   gz_sim_instantaneous_lidar = simulated_time && sensor_config['sensors']['lidar_intrinsics']['sim_time_slices'] == 1 # In SITL/HITL, with sim_time_slices == 1, all points in a LiDAR frame have the same time
 
   odom_requires_ros2_camera_frames = %w[openvins mimosa].include?(odom) # mimosa also uses openvins
-  cslam_scan_topic = { 'fastlio' => '/cloud_registered_base', 'mimosa' => '/mimosa_node/lidar/geometric/sm_cloud' }[odom] # Swarm-SLAM reads deskewed scans in the odometry's child frame
-  raise "CSLAM=true requires ODOM=fastlio or ODOM=mimosa" if cslam && cslam_scan_topic.nil?
 %>
 
 name: drone
@@ -295,7 +293,11 @@ windows:
         <% end %>
   <% end %>
 
-  <% if cslam %>
+  <%
+  if cslam
+    cslam_scan_topic = { 'fastlio' => '/cloud_registered_base', 'mimosa' => '/mimosa_node/lidar/geometric/sm_cloud' }[odom] # Swarm-SLAM reads deskewed scans in the odometry's child frame
+    raise "CSLAM=true requires ODOM=fastlio or ODOM=mimosa" if cslam_scan_topic.nil?
+  %>
   # Swarm-SLAM's LiDAR nodes, as in cslam_experiments' cslam_lidar.launch.py (max_nb_robots 11: DRONE_ID up to 10)
   - cslam:
       layout: tiled
