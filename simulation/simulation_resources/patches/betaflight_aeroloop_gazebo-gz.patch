@@ -1,8 +1,9 @@
 BetaflightPlugin.cc: SDF <portOffset> for the motor (9002) and state (9003) ports, to match each SITL's --port-offset, to support multiple SITL instances
 BetaflightPlugin.cc: uses the IMU of its own model (every drone has one with the same name), to support multiple SITL instances
+BetaflightPlugin.cc: (bugfix) GPS position computed as in Gazebo's own GPS sensor (needs the corresponding bugfix in betaflight-2026.6.2.patch)
 
 diff --git a/plugins/BetaflightPlugin.cc b/plugins/BetaflightPlugin.cc
-index 2725828..63384e9 100644
+index 2725828..a993358 100644
 --- a/plugins/BetaflightPlugin.cc
 +++ b/plugins/BetaflightPlugin.cc
 @@ -280,6 +281,9 @@ class gz::sim::systems::BetaflightPluginPrivate
@@ -60,6 +61,15 @@ index 2725828..63384e9 100644
        {
          this->dataPtr->imuEntity = _entity;
          return false; // Stop iteration
+@@ -818,7 +821,7 @@ void BetaflightPluginPrivate::SendState(EntityComponentManager &_ecm) const
+
+     // Convert local ENU position to lat/lon/alt
+     gz::math::Vector3d latLonAlt =
+-        sc.SphericalFromLocalPosition(modelWorldPose.Pos());
++        sphericalCoordinates(this->modelEntity, _ecm).value(); // AAS: as Gazebo's own GPS sensor, SphericalFromLocalPosition() mirrors east and north
+
+     // Betaflight expects: [0]=longitude_deg, [1]=latitude_deg, [2]=altitude_m
+     // SphericalFromLocalPosition returns degrees in gz-math7+
 @@ -856,7 +870,7 @@ void BetaflightPluginPrivate::SendState(EntityComponentManager &_ecm) const
    }
  

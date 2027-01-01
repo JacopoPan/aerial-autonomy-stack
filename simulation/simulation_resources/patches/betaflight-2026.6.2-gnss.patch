@@ -65,7 +65,7 @@ index 6ece7cf..98ec65c 100644
  uint32_t getVirtualGPSUpdateCount(void);
 +void setVirtualGPSQuality(int numSat, double eph, double epv, double sacc, double hdop, double vdop); // AAS: contested GNSS (gnss_contested.h), numSat < 0 and values <= 0 keep the defaults
 diff --git a/src/platform/SIMULATOR/sitl.c b/src/platform/SIMULATOR/sitl.c
-index dc8034d..f5f4cd1 100644
+index 16b720f..dc5c6b7 100644
 --- a/src/platform/SIMULATOR/sitl.c
 +++ b/src/platform/SIMULATOR/sitl.c
 @@ -77,6 +77,7 @@
