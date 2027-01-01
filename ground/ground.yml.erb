@@ -43,12 +43,16 @@ windows:
       panes:
         - >
           cp /aas/ground_resources/comms/mavlink_router_base.conf /aas/ground_resources/comms/mavlink_router_main.conf &&
-          <% if simulated_time; (1..num_drones).each do |drone_id| %>
-          echo "[UdpEndpoint drone<%= drone_id %>]" >> /aas/ground_resources/comms/mavlink_router_main.conf &&
-          echo "Mode = Server" >> /aas/ground_resources/comms/mavlink_router_main.conf &&
-          echo "Address = <%= sim_subnet %>.90.<%= ground_id %>" >> /aas/ground_resources/comms/mavlink_router_main.conf &&
-          echo "Port = <%= 16540 + drone_id - 1 %>" >> /aas/ground_resources/comms/mavlink_router_main.conf &&
-          <% end; else %>
+          <% if simulated_time %>
+          for drone_id in $(seq 1 <%= num_drones %>); do
+            echo "[UdpEndpoint drone${drone_id}]"
+            echo "Mode = Server"
+            echo "Address = <%= sim_subnet %>.90.<%= ground_id %>"
+            echo "Port = $((16540 + drone_id - 1))"
+            <%# Keep peer MAVLink traffic off the aircraft links; QGC, ground_system still receive all aircraft; alternatively, only allow QGC "AllowSrcSysOut = 255" %>
+            echo "BlockSrcSysOut = <%= drone_ids.join(',') %>"
+          done >> /aas/ground_resources/comms/mavlink_router_main.conf &&
+          <% else %>
           (
             radio_endpoint_idx=1 && processed_devs="" &&
             for dev in /dev/ttyUSB*; do
@@ -56,12 +60,14 @@ windows:
               real_dev=$(readlink -f "$dev")
               echo "$processed_devs" | grep -q "$real_dev" && continue
               processed_devs="$processed_devs $real_dev"
-              echo "    Adding telemetry radio found at: $real_dev"
-              echo "[UartEndpoint radio${radio_endpoint_idx}]" >> /aas/ground_resources/comms/mavlink_router_main.conf
-              echo "Device = $real_dev" >> /aas/ground_resources/comms/mavlink_router_main.conf
-              echo "Baud = <%= gnd_telem_baud %>" >> /aas/ground_resources/comms/mavlink_router_main.conf
+              echo "    Adding telemetry radio found at: $real_dev" >&2
+              echo "[UartEndpoint radio${radio_endpoint_idx}]"
+              echo "Device = $real_dev"
+              echo "Baud = <%= gnd_telem_baud %>"
+              <%# Keep peer MAVLink traffic off the aircraft links; for point-to-point (SiK) configurations %>
+              echo "BlockSrcSysOut = <%= drone_ids.join(',') %>"
               radio_endpoint_idx=$((radio_endpoint_idx + 1))
-            done
+            done >> /aas/ground_resources/comms/mavlink_router_main.conf
           ) &&
           <% end %>
           until mavlink-routerd -c /aas/ground_resources/comms/mavlink_router_main.conf; do sleep 1; done

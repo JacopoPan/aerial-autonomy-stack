@@ -19,6 +19,10 @@ CAMERA="${CAMERA:-true}" # Options: true (default), false
 LIDAR="${LIDAR:-true}" # Options: true (default), false
 ODOM="${ODOM:-none}" # Options: none (default), kissicp, openvins, fastlio, superodom, mimosa
 CSLAM="${CSLAM:-false}" # Options: true, false (default), Swarm-SLAM across the drones (requires ODOM=fastlio or mimosa), or its results on the ground (GROUND=true)
+# TODO: when adding FUSE_ODOM_IN_AP, set bit 10 of SERIAL1_OPTIONS (ArduPilot only)
+# to prevent odom_adapter_node's MAVROS ODOMETRY messages (~7KB/s at 30Hz)
+# from being forwarded over TELEM1 (the ground station radio link)
+# Side effects: prevents QGC from receiving STATUSTEXT and PARAM_SET replies
 #
 SIM_SUBNET="${SIM_SUBNET:-10.42}" # Simulation subnet (default = 10.42)
 AIR_SUBNET="${AIR_SUBNET:-10.22}" # Inter-vehicle subnet (default = 10.22)
