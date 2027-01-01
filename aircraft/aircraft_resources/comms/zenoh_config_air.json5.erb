@@ -4,9 +4,10 @@
   plugins: {
     ros2dds: {
       allow: {
-        publishers: ["/state_sharing_drone_<%= drone_id %>"],
-        subscribers: ["/tracks", "/dtc_commands", "/state_sharing_drone_.*"]
-      }
+        publishers: ["/state_sharing_drone_<%= drone_id %>", "/cslam/.*", "/r[0-9]+/cslam/.*"], // Swarm-SLAM's topics (CSLAM=true) only go where they have subscribers
+        subscribers: ["/tracks", "/dtc_commands", "/state_sharing_drone_.*", "/cslam/.*", "/r[0-9]+/cslam/.*"]
+      },
+      pub_priorities: ["^/cslam/(global_descriptors|local_descriptors|pose_graph)$=6", "^/cslam/viz/.*$=7"] // Swarm-SLAM's bulk data after the default priority 5
     }
   },
   scouting: {

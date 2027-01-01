@@ -1,0 +1,475 @@
+Reasons for this patch:
+
+1. No RTAB-Map to avoid bringing in GTSAM 4.2
+AAS runs only the LiDAR nodes: lidar_handler_node.py, loop_closure_detection_node.py and pose_graph_manager.
+The camera node, map_manager, needs RTAB-Map. ROS's RTAB-Map package would install ROS's GTSAM 4.2.0, whose library file (libgtsam.so.4)
+has the same name as the image's GTSAM: SuperOdom, KISS-Matcher and pose_graph_manager could load the wrong one.
+- CMakeLists.txt: build pose_graph_manager only.
+
+2. Use the image's GTSAM 4.3a0 (also used by SuperOdom, KISS-Matcher)
+cslam is written for GTSAM 4.1 and 4.2. aircraft-image builds GTSAM at commit 4abef92 (April 2024), the commit in SuperOdom's install instructions.
+That commit is a development version of GTSAM 4.3 (version number 4.3a0): it uses std::shared_ptr instead of boost::shared_ptr,
+and it removed two functions that 4.2 had deprecated, Values::filter and Rot3::quaternion.
+- decentralized_pgo.cpp, gtsam_utils.cpp, logger.cpp: std::make_shared and std::dynamic_pointer_cast instead of the boost:: ones.
+- decentralized_pgo.cpp: Values::extract instead of Values::filter.
+- gtsam_utils.cpp: Rot3::toQuaternion instead of Rot3::quaternion.
+
+3. Bug fixes
+- lidar_handler_node.py: undo the argument swap of commit 843352f ("Fix registration", 2022).
+  compute_transform(a, b) returns the pose of a in b. RTAB-Map's computeTransformation(a, b), in rgbd_handler.cpp, returns the opposite.
+- decentralized_pgo.cpp: the visited array is indexed by robot ID but was sized by the number of neighbors, so it was written past its end
+  and it was never freed. It is now a std::vector of max_nb_robots_ entries.
+- scancontext_utils.py: a point just below the x axis (e.g., y = -1e-15) has an angle of exactly 360 degrees, which gave sector 60 of 0..59
+  and crashed the loop closure detection node. Sector 60 now wraps to sector 0.
+- global_descriptor_loop_closure_detection.py: dict_to_list_chunks expects a keyframe ID but was given a position in the buffer.
+  When the loop closure node started after the first keyframes (it starts slower than lidar_handler_node.py), the drone re-sent
+  its last descriptors every 0.5 s, forever: 9.6 KB per missed keyframe. Same fix for the inter-robot matches.
+
+4. Timers on the node's clock (simulated time in SITL and HITL)
+Upstream runs all timers, and the neighbors' heartbeat timeouts, on the system clock (commit f2ae3ae, 2022).
+AAS's simulation runs the nodes on Gazebo's clock (use_sim_time): on the system clock, Swarm-SLAM ran half as often per second of flight at RTF=2.
+Without use_sim_time (real drones, upstream's launch files), the node's clock is the system clock: nothing changes there.
+- decentralized_pgo.cpp: rclcpp::create_timer with the node's clock instead of create_wall_timer (5 timers).
+- lidar_handler_node.py, loop_closure_detection_node.py, global_descriptor_loop_closure_detection.py: create_timer without clock=Clock() (4 timers).
+- neighbor_monitor.py: the node's clock instead of time.time().
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 19400ae..70e46d8 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -55,7 +55,6 @@ find_package(image_geometry REQUIRED)
+ #find_package(pluginlib REQUIRED)
+ # find_package(rtabmap_ros REQUIRED)
+ find_package(rtabmap_msgs REQUIRED)
+-find_package(rtabmap_conversions REQUIRED)
+ 
+ # Optional components
+ #find_package(costmap_2d)
+@@ -64,7 +63,6 @@ find_package(rtabmap_conversions REQUIRED)
+ #find_package(find_object_2d)
+ #find_package(fiducial_msgs)
+ 
+-find_package(RTABMap 0.20.18 REQUIRED)
+ 
+ # Find GTSAM
+ find_package(GTSAM CONFIG REQUIRED)
+@@ -130,31 +128,13 @@ SET(Libraries
+    pcl_ros
+    pcl_msgs
+    perception_pcl
+-   RTABMap
+   #  rtabmap_ros
+    rtabmap_msgs
+-   rtabmap_conversions
+ )
+ 
+ find_package(cslam_common_interfaces REQUIRED)
+ find_package(cslam_common_interfaces REQUIRED)
+ 
+-add_executable(map_manager 
+-  src/front_end/map_manager.cpp 
+-  src/front_end/map_manager_node.cpp 
+-  src/front_end/stereo_handler.cpp 
+-  src/front_end/rgbd_handler.cpp 
+-  #src/front_end/sensor_msg_utils.cpp
+-  src/front_end/visualization_utils.cpp)
+-add_dependencies(map_manager  
+-  map_manager
+-  ${${PROJECT_NAME}_EXPORTED_TARGETS})
+-ament_target_dependencies(map_manager 
+-  ${Libraries} 
+-  cslam_common_interfaces cslam_common_interfaces)
+-set_target_properties(map_manager 
+-  PROPERTIES OUTPUT_NAME "map_manager")
+-
+ add_executable(pose_graph_manager 
+   src/back_end/decentralized_pgo.cpp
+   src/back_end/pose_graph_manager_node.cpp
+@@ -191,7 +171,7 @@ install(DIRECTORY
+ 
+ # Install nodes
+ install(
+-  TARGETS map_manager pose_graph_manager
++  TARGETS pose_graph_manager
+   DESTINATION lib/${PROJECT_NAME}
+ )
+ 
+diff --git a/cslam/global_descriptor_loop_closure_detection.py b/cslam/global_descriptor_loop_closure_detection.py
+index 17e611b..c72df1e 100755
+--- a/cslam/global_descriptor_loop_closure_detection.py
++++ b/cslam/global_descriptor_loop_closure_detection.py
+@@ -19,7 +19,6 @@ from sortedcontainers import SortedDict
+ 
+ import rclpy
+ from rclpy.node import Node
+-from rclpy.clock import Clock
+ 
+ from cslam.neighbors_manager import NeighborManager
+ from cslam.utils.misc import dict_to_list_chunks
+@@ -113,17 +112,13 @@ class GlobalDescriptorLoopClosureDetection(object):
+         self.global_descriptors_buffer = SortedDict()
+         self.global_descriptors_timer = self.node.create_timer(
+             self.params['frontend.detection_publication_period_sec'],
+-            self.global_descriptors_timer_callback,
+-            clock=Clock()
+-        )  # Note: It is important to use the system clock instead of ROS clock for timers since we are within a TimerAction
++            self.global_descriptors_timer_callback)
+ 
+         self.inter_robot_matches_buffer = SortedDict()
+         self.nb_inter_robot_matches = 0
+         self.inter_robot_matches_timer = self.node.create_timer(
+             self.params['frontend.detection_publication_period_sec'],
+-            self.inter_robot_matches_timer_callback,
+-            clock=Clock()
+-        )  # Note: It is important to use the system clock instead of ROS clock for timers since we are within a TimerAction
++            self.inter_robot_matches_timer_callback)
+ 
+         if self.params["evaluation.enable_logs"]:
+             self.log_publisher = self.node.create_publisher(
+@@ -205,7 +200,7 @@ class GlobalDescriptorLoopClosureDetection(object):
+ 
+             msgs = dict_to_list_chunks(
+                 self.global_descriptors_buffer,
+-                from_kf_id - self.global_descriptors_buffer.peekitem(0)[0],
++                from_kf_id,
+                 self.params['frontend.detection_publication_max_elems_per_msg']
+             )
+ 
+@@ -247,8 +242,7 @@ class GlobalDescriptorLoopClosureDetection(object):
+                 self.inter_robot_matches_buffer.peekitem(-1)[0])
+ 
+             chuncks = dict_to_list_chunks(
+-                self.inter_robot_matches_buffer, from_match_idx -
+-                self.inter_robot_matches_buffer.peekitem(0)[0], self.
++                self.inter_robot_matches_buffer, from_match_idx, self.
+                 params['frontend.detection_publication_max_elems_per_msg'])
+ 
+             # Don't transmit matches that should have already been detected by the other robot
+diff --git a/cslam/lidar_handler_node.py b/cslam/lidar_handler_node.py
+index ae42d44..e0d5d14 100755
+--- a/cslam/lidar_handler_node.py
++++ b/cslam/lidar_handler_node.py
+@@ -9,7 +9,6 @@ from cslam_common_interfaces.msg import VizPointCloud
+ import cslam.lidar_pr.icp_utils as icp_utils
+ import rclpy
+ from rclpy.node import Node
+-from rclpy.clock import Clock
+ from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy, DurabilityPolicy
+ from diagnostic_msgs.msg import KeyValue
+ 
+@@ -51,7 +50,7 @@ class LidarHandler:
+         self.viz_pointcloud_publisher = self.node.create_publisher(VizPointCloud, "/cslam/viz/keyframe_pointcloud", 100)
+ 
+         period_ms = self.params["frontend.map_manager_process_period_ms"]
+-        self.processing_timer = self.node.create_timer(float(period_ms)/1000, self.process_new_sensor_data, clock=Clock())
++        self.processing_timer = self.node.create_timer(float(period_ms)/1000, self.process_new_sensor_data)
+ 
+         self.received_data = []
+         self.local_descriptors_map = {}
+@@ -112,7 +111,7 @@ class LidarHandler:
+                 frame_ids.append(msg.matches_keyframe_id[i])
+         for frame_id in frame_ids:
+             pc = self.local_descriptors_map[frame_id]
+-            transform, success = icp_utils.compute_transform(pc, icp_utils.ros_to_open3d(msg.data), self.params["frontend.voxel_size"], self.params["frontend.registration_min_inliers"])
++            transform, success = icp_utils.compute_transform(icp_utils.ros_to_open3d(msg.data), pc, self.params["frontend.voxel_size"], self.params["frontend.registration_min_inliers"])
+             out_msg = InterRobotLoopClosure()
+             out_msg.robot0_id = self.params["robot_id"]
+             out_msg.robot0_keyframe_id = frame_id
+@@ -130,7 +129,7 @@ class LidarHandler:
+         """
+         pc0 = self.local_descriptors_map[msg.keyframe0_id]
+         pc1 = self.local_descriptors_map[msg.keyframe1_id]
+-        transform, success = icp_utils.compute_transform(pc0, pc1, self.params["frontend.voxel_size"], self.params["frontend.registration_min_inliers"])
++        transform, success = icp_utils.compute_transform(pc1, pc0, self.params["frontend.voxel_size"], self.params["frontend.registration_min_inliers"])
+         out_msg = IntraRobotLoopClosure()
+         out_msg.keyframe0_id = msg.keyframe0_id
+         out_msg.keyframe1_id = msg.keyframe1_id
+diff --git a/cslam/lidar_pr/scancontext_utils.py b/cslam/lidar_pr/scancontext_utils.py
+index 6f0ec2a..f7d2c3a 100644
+--- a/cslam/lidar_pr/scancontext_utils.py
++++ b/cslam/lidar_pr/scancontext_utils.py
+@@ -33,7 +33,7 @@ def pt2rs(point, gap_ring, gap_sector, num_ring, num_sector):
+     faraway = np.sqrt(x*x + y*y)
+     
+     idx_ring = np.divmod(faraway, gap_ring)[0]       
+-    idx_sector = np.divmod(theta, gap_sector)[0]
++    idx_sector = np.divmod(theta, gap_sector)[0] % num_sector # 360 deg is sector 0
+ 
+     if(idx_ring >= num_ring):
+         idx_ring = num_ring-1 # python starts with 0 and ends with N-1
+diff --git a/cslam/loop_closure_detection_node.py b/cslam/loop_closure_detection_node.py
+index 8a571fb..2f18bcd 100755
+--- a/cslam/loop_closure_detection_node.py
++++ b/cslam/loop_closure_detection_node.py
+@@ -4,7 +4,6 @@
+ 
+ import rclpy
+ from rclpy.node import Node
+-from rclpy.clock import Clock
+ from sensor_msgs.msg import Image
+ 
+ from cslam.global_descriptor_loop_closure_detection import GlobalDescriptorLoopClosureDetection
+@@ -98,7 +97,7 @@ class LoopClosureDetection(Node):
+             self.params, self)
+         self.inter_robot_detection_timer = self.create_timer(
+             self.params['frontend.inter_robot_detection_period_sec'],
+-            self.glcd.detect_inter, clock=Clock())
++            self.glcd.detect_inter)
+ 
+ 
+ if __name__ == '__main__':
+diff --git a/cslam/neighbor_monitor.py b/cslam/neighbor_monitor.py
+index a1dfe52..24ada18 100644
+--- a/cslam/neighbor_monitor.py
++++ b/cslam/neighbor_monitor.py
+@@ -1,5 +1,4 @@
+ from std_msgs.msg import UInt32
+-from time import time
+ 
+ class NeighborMonitor():
+     """Monitors if a neighboring robot is in range
+@@ -18,7 +17,7 @@ class NeighborMonitor():
+         self.init_delay_sec = init_delay_sec
+         self.max_delay_sec = max_delay_sec
+         self.first_heartbeat_received = False
+-        self.init_time = time()
++        self.init_time = self.now()
+         self.latest_time_stamp = self.init_time
+         self.last_keyframe_received = -1
+         self.last_keyframe_sent = -1
+@@ -28,6 +27,11 @@ class NeighborMonitor():
+             UInt32, '/r' + str(rid) + '/' + 'cslam/heartbeat',
+             self.heartbeat_callback, 10)
+ 
++    def now(self):
++        """Time of the node's clock in seconds (simulated time with use_sim_time)
++        """
++        return self.node.get_clock().now().nanoseconds * 1e-9
++
+     def heartbeat_callback(self, msg):
+         """Callback to indicate that it is alive
+ 
+@@ -35,10 +39,10 @@ class NeighborMonitor():
+             msg (UInt32):
+         """
+         self.origin_robot_id = msg.data
+-        self.latest_time_stamp = time()
++        self.latest_time_stamp = self.now()
+         if not self.first_heartbeat_received:
+             self.first_heartbeat_received = True
+-            self.init_time = time()
++            self.init_time = self.now()
+ 
+     def is_alive(self):
+         """Check if it recently received a heartbeat signal
+@@ -47,7 +51,7 @@ class NeighborMonitor():
+             bool: liveliness indicator
+         """
+         if self.is_enabled:
+-            now = time()
++            now = self.now()
+             return self.first_heartbeat_received and now - self.init_time > self.init_delay_sec and now - self.latest_time_stamp < self.max_delay_sec
+         else:
+             True
+diff --git a/src/back_end/decentralized_pgo.cpp b/src/back_end/decentralized_pgo.cpp
+index 0d2fe57..f2c5a4f 100644
+--- a/src/back_end/decentralized_pgo.cpp
++++ b/src/back_end/decentralized_pgo.cpp
+@@ -68,23 +68,23 @@ DecentralizedPGO::DecentralizedPGO(std::shared_ptr<rclcpp::Node> &node)
+       rotation_default_noise_std_, translation_default_noise_std_,
+       translation_default_noise_std_, translation_default_noise_std_;
+   default_noise_model_ = gtsam::noiseModel::Diagonal::Sigmas(sigmas);
+-  pose_graph_ = boost::make_shared<gtsam::NonlinearFactorGraph>();
+-  current_pose_estimates_ = boost::make_shared<gtsam::Values>();
+-  odometry_pose_estimates_ = boost::make_shared<gtsam::Values>();
++  pose_graph_ = std::make_shared<gtsam::NonlinearFactorGraph>();
++  current_pose_estimates_ = std::make_shared<gtsam::Values>();
++  odometry_pose_estimates_ = std::make_shared<gtsam::Values>();
+ 
+   // Optimization timers
+-  optimization_timer_ = node_->create_wall_timer(
++  optimization_timer_ = rclcpp::create_timer(node_, node_->get_clock(),
+       std::chrono::milliseconds(pose_graph_optimization_start_period_ms_),
+       std::bind(&DecentralizedPGO::optimization_callback, this));
+ 
+-  optimization_loop_timer_ = node_->create_wall_timer(
++  optimization_loop_timer_ = rclcpp::create_timer(node_, node_->get_clock(),
+       std::chrono::milliseconds(pose_graph_optimization_loop_period_ms_),
+       std::bind(&DecentralizedPGO::optimization_loop_callback, this));
+ 
+   if (enable_visualization_)
+   {
+     RCLCPP_INFO(node_->get_logger(), "Visualization enabled.");
+-    visualization_timer_ = node_->create_wall_timer(
++    visualization_timer_ = rclcpp::create_timer(node_, node_->get_clock(),
+         std::chrono::milliseconds(visualization_period_ms_),
+         std::bind(&DecentralizedPGO::visualization_callback, this));
+   }
+@@ -180,14 +180,14 @@ DecentralizedPGO::DecentralizedPGO(std::shared_ptr<rclcpp::Node> &node)
+ 
+   if (enable_broadcast_tf_frames_)
+   {
+-    tf_broadcaster_timer_ = node_->create_wall_timer(
++    tf_broadcaster_timer_ = rclcpp::create_timer(node_, node_->get_clock(),
+         std::chrono::milliseconds(pose_graph_optimization_loop_period_ms_),
+         std::bind(&DecentralizedPGO::broadcast_tf_callback, this));
+   }
+ 
+   heartbeat_publisher_ =
+       node_->create_publisher<std_msgs::msg::UInt32>("cslam/heartbeat", 10);
+-  heartbeat_timer_ = node_->create_wall_timer(
++  heartbeat_timer_ = rclcpp::create_timer(node_, node_->get_clock(),
+       std::chrono::milliseconds((unsigned int)heartbeat_period_sec_ * 1000),
+       std::bind(&DecentralizedPGO::heartbeat_timer_callback, this));
+ 
+@@ -377,7 +377,7 @@ cslam_common_interfaces::msg::PoseGraph DecentralizedPGO::fill_pose_graph_msg(co
+   cslam_common_interfaces::msg::PoseGraph out_msg;
+   out_msg.robot_id = robot_id_;
+   out_msg.values = gtsam_values_to_msg(odometry_pose_estimates_);
+-  auto graph = boost::make_shared<gtsam::NonlinearFactorGraph>();
++  auto graph = std::make_shared<gtsam::NonlinearFactorGraph>();
+   graph->push_back(pose_graph_->begin(), pose_graph_->end());
+ 
+   std::set<unsigned int> connected_robots;
+@@ -478,9 +478,7 @@ std::map<unsigned int, bool> DecentralizedPGO::connected_robot_pose_graph()
+   }
+ 
+   // Breadth First Search
+-  bool *visited = new bool[current_neighbors_ids_.robots.ids.size()];
+-  for (unsigned int i = 0; i < current_neighbors_ids_.robots.ids.size(); i++)
+-    visited[i] = false;
++  std::vector<bool> visited(max_nb_robots_, false);
+ 
+   std::list<unsigned int> queue;
+ 
+@@ -558,8 +556,8 @@ DecentralizedPGO::aggregate_pose_graphs()
+   // Check connectivity
+   auto is_pose_graph_connected = connected_robot_pose_graph();
+   // Aggregate graphs
+-  auto graph = boost::make_shared<gtsam::NonlinearFactorGraph>();
+-  auto estimates = boost::make_shared<gtsam::Values>();
++  auto graph = std::make_shared<gtsam::NonlinearFactorGraph>();
++  auto estimates = std::make_shared<gtsam::Values>();
+   // Local graph
+   graph->push_back(pose_graph_->begin(), pose_graph_->end());
+   estimates->insert(*odometry_pose_estimates_);
+@@ -611,7 +609,7 @@ DecentralizedPGO::aggregate_pose_graphs()
+     for (const auto &factor_ : *other_robots_graph_and_estimates_[id].first)
+     {
+       auto factor =
+-          boost::dynamic_pointer_cast<gtsam::BetweenFactor<gtsam::Pose3>>(
++          std::dynamic_pointer_cast<gtsam::BetweenFactor<gtsam::Pose3>>(
+               factor_);
+       unsigned int robot0_id =
+           ROBOT_ID(gtsam::LabeledSymbol(factor->key1()).label());
+@@ -672,9 +670,11 @@ void DecentralizedPGO::share_optimized_estimates(
+     cslam_common_interfaces::msg::OptimizationResult msg;
+     msg.success = true;
+     msg.origin_robot_id = origin_robot_id_;
+-    msg.estimates =
+-        gtsam_values_to_msg(estimates.filter(gtsam::LabeledSymbol::LabelTest(
+-            ROBOT_LABEL(included_robots_ids.robots.ids[i]))));
++    gtsam::Values robot_estimates;
++    for (const auto &key_pose : estimates.extract<gtsam::Pose3>(gtsam::LabeledSymbol::LabelTest(
++             ROBOT_LABEL(included_robots_ids.robots.ids[i]))))
++      robot_estimates.insert(key_pose.first, key_pose.second);
++    msg.estimates = gtsam_values_to_msg(robot_estimates);
+     optimized_estimates_publishers_[included_robots_ids.robots.ids[i]]->publish(
+         msg);
+   }
+@@ -701,7 +701,7 @@ void DecentralizedPGO::visualization_callback()
+     out_msg.robot_id = robot_id_;
+     out_msg.origin_robot_id = origin_robot_id_;
+     out_msg.values = gtsam_values_to_msg(current_pose_estimates_);
+-    auto graph = boost::make_shared<gtsam::NonlinearFactorGraph>();
++    auto graph = std::make_shared<gtsam::NonlinearFactorGraph>();
+     graph->push_back(pose_graph_->begin(), pose_graph_->end());
+ 
+     for (unsigned int i = 0; i < max_nb_robots_; i++)
+diff --git a/src/back_end/gtsam_utils.cpp b/src/back_end/gtsam_utils.cpp
+index c207f1e..608afba 100644
+--- a/src/back_end/gtsam_utils.cpp
++++ b/src/back_end/gtsam_utils.cpp
+@@ -7,11 +7,11 @@ geometry_msgs::msg::Pose gtsam_pose_to_msg(const gtsam::Pose3 &pose) {
+   msg.position.x = pose.x();
+   msg.position.y = pose.y();
+   msg.position.z = pose.z();
+-  auto rotation = pose.rotation().quaternion();
+-  msg.orientation.w = rotation[0];
+-  msg.orientation.x = rotation[1];
+-  msg.orientation.y = rotation[2];
+-  msg.orientation.z = rotation[3];
++  auto rotation = pose.rotation().toQuaternion();
++  msg.orientation.w = rotation.w();
++  msg.orientation.x = rotation.x();
++  msg.orientation.y = rotation.y();
++  msg.orientation.z = rotation.z();
+   return msg;
+ }
+ 
+@@ -22,11 +22,11 @@ gtsam_pose_to_transform_msg(const gtsam::Pose3 &pose) {
+   msg.translation.y = pose.y();
+   msg.translation.z = pose.z();
+ 
+-  auto rotation = pose.rotation().quaternion();
+-  msg.rotation.w = rotation[0];
+-  msg.rotation.x = rotation[1];
+-  msg.rotation.y = rotation[2];
+-  msg.rotation.z = rotation[3];
++  auto rotation = pose.rotation().toQuaternion();
++  msg.rotation.w = rotation.w();
++  msg.rotation.x = rotation.x();
++  msg.rotation.y = rotation.y();
++  msg.rotation.z = rotation.z();
+ 
+   return msg;
+ }
+@@ -60,7 +60,7 @@ gtsam_factors_to_msg(const gtsam::NonlinearFactorGraph &factors) {
+   std::vector<cslam_common_interfaces::msg::PoseGraphEdge> edges;
+   for (const auto &factor_ : factors) {
+     auto factor =
+-        boost::dynamic_pointer_cast<gtsam::BetweenFactor<gtsam::Pose3>>(
++        std::dynamic_pointer_cast<gtsam::BetweenFactor<gtsam::Pose3>>(
+             factor_);
+     if (factor) {
+       cslam_common_interfaces::msg::PoseGraphEdge edge_msg;
+@@ -76,7 +76,7 @@ gtsam_factors_to_msg(const gtsam::NonlinearFactorGraph &factors) {
+ 
+       gtsam::SharedNoiseModel model = factor->noiseModel();
+       auto noise =
+-          boost::dynamic_pointer_cast<gtsam::noiseModel::Diagonal>(model);
++          std::dynamic_pointer_cast<gtsam::noiseModel::Diagonal>(model);
+       auto sigmas = noise->sigmas();
+       for (unsigned int i = 0; i < 6; i++) {
+         edge_msg.noise_std[i] = sigmas[i];
+@@ -113,7 +113,7 @@ gtsam::Pose3 odometry_msg_to_pose3(const nav_msgs::msg::Odometry &odom_msg) {
+ 
+ gtsam::Values::shared_ptr values_msg_to_gtsam(
+     const std::vector<cslam_common_interfaces::msg::PoseGraphValue> &msg) {
+-  auto values = boost::make_shared<gtsam::Values>();
++  auto values = std::make_shared<gtsam::Values>();
+   for (auto v : msg) {
+     gtsam::Pose3 pose = pose_msg_to_gtsam(v.pose);
+     gtsam::LabeledSymbol symbol(GRAPH_LABEL, ROBOT_LABEL(v.key.robot_id),
+@@ -125,7 +125,7 @@ gtsam::Values::shared_ptr values_msg_to_gtsam(
+ 
+ gtsam::NonlinearFactorGraph::shared_ptr edges_msg_to_gtsam(
+     const std::vector<cslam_common_interfaces::msg::PoseGraphEdge> &msg) {
+-  auto graph = boost::make_shared<gtsam::NonlinearFactorGraph>();
++  auto graph = std::make_shared<gtsam::NonlinearFactorGraph>();
+   for (auto e : msg) {
+     gtsam::Pose3 pose = pose_msg_to_gtsam(e.measurement);
+     gtsam::LabeledSymbol symbol_from(
+diff --git a/src/back_end/utils/logger.cpp b/src/back_end/utils/logger.cpp
+index c104025..7694457 100644
+--- a/src/back_end/utils/logger.cpp
++++ b/src/back_end/utils/logger.cpp
+@@ -229,7 +229,7 @@ namespace cslam
+                 for (const auto &factor_ : *graph)
+                 {
+                     auto factor =
+-                        boost::dynamic_pointer_cast<gtsam::BetweenFactor<gtsam::Pose3>>(
++                        std::dynamic_pointer_cast<gtsam::BetweenFactor<gtsam::Pose3>>(
+                             factor_);
+                     if (factor)
+                     {
