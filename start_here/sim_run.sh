@@ -66,7 +66,7 @@ if [[ "$AUTOPILOT" == "betaflight" && "$RTF" != "1.0" ]]; then echo "WARNING: AU
 print_envvars
 
 # The autopilots fuse ODOM's odometry when the GNSS is contested or none
-FUSE_ODOM_IN_AP=false
+FUSE_ODOM_IN_AP=false # When adding FUSE_ODOM_IN_AP to deploy_run.sh, set "SERIAL1_OPTIONS 1024" on ArduPilot to stops the relay of odom_adapter's MAVROS ODOMETRY messages (~7KB/s@30Hz) on TELEM1 (the ground radio link), at the cost of QGC losing STATUSTEXT and PARAM_SET replies
 if [[ "$ODOM" != "none" && "$GNSS" != "nominal" ]]; then FUSE_ODOM_IN_AP=true; fi
 
 # Set unique subnets and container/network names based on INSTANCE
