@@ -4,6 +4,7 @@ msp.c, msp_protocol_v2_betaflight.h, position_estimator.c/.h: new MSP2_SENSOR_OD
 mavlink.c, mavlink_mission.c: MAVLink system ID from --sysid (was 1), to tell drones apart when running multiple SITL instances
 sitl.c: --port-offset (UDP 9001-9004) and --sysid to run multiple SITL instances
 sitl.c: (bugfixes) ignores state sent before the virtual sensors exist; no clock stall at start; accelerometer X and attitude in Betaflight's frames (X was negated, heading 180 deg off)
+sitl.c: (bugfix) AAS's patched aeroloop_gazebo plugin already sends absolute GPS coordinates, so skip mirroring around the first fix
 sitl_gyro.h: (bugfix) yaw rate negated for Gazebo
 target.h: MAVLink telemetry on, for ground_system
 
@@ -183,7 +184,7 @@ index a29444b..72def62 100644
  
  #define MISSION_UPLOAD_RETRY_MS   1500
 diff --git a/src/platform/SIMULATOR/sitl.c b/src/platform/SIMULATOR/sitl.c
-index ee216ef..dc8034d 100644
+index ee216ef..16b720f 100644
 --- a/src/platform/SIMULATOR/sitl.c
 +++ b/src/platform/SIMULATOR/sitl.c
 @@ -198,10 +198,12 @@ static void gpxTrackClose(void)
@@ -274,6 +275,15 @@ index ee216ef..dc8034d 100644
  #else
      // Legacy bridges send the body-to-world quaternion directly
      const float attQw = pkt->imu_orientation_quat[0];
+@@ -413,7 +425,7 @@ static void updateState(const fdm_packet* pkt)
+     const double altitude = pkt->position_xyz[2];
+
+
+-#if ENABLE_GAZEBO_BRIDGE
++#if 0 // AAS: the patched Gazebo plugin sends the true position, nothing to mirror
+     // Gazebo Harmonic's SphericalFromLocalPosition inverts horizontal position
+     // deltas: moving East in the ENU world frame produces DECREASING longitude,
+     // and moving North produces DECREASING latitude. Mirror the GPS position
 diff --git a/src/platform/SIMULATOR/sitl_gyro.h b/src/platform/SIMULATOR/sitl_gyro.h
 index 4232e57..8409631 100644
 --- a/src/platform/SIMULATOR/sitl_gyro.h
